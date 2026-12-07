@@ -1,0 +1,37 @@
+{
+  "app": {
+    "data_dir": "data",
+    "theme": "light",
+    "log_level": "INFO"
+  },
+  "model": {
+    "path": "resources/models/yolov8n.onnx",
+    "input_size": 640,
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "threads": 6,
+    "conf_thr": 0.25,
+    "iou_thr": 0.45
+  },
+  "sampler": {
+    "fps_min": 1,
+    "fps_max": 10,
+    "diff_thr": 0.02,
+    "blur_thr": 30,
+    "info_floor": 0.1
+  },
+  "recheck": {
+    "conf_low": 0.25,
+    "conf_high": 0.45,
+    "expand": 1.6,
+    "enable": true
+  },
+  "export": {
+    "out_dir": "data/exports",
+    "report_title": "巡检报告"
+  },
+  "network": {
+    "enable": false
+  }
+}

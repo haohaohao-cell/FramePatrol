@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.spec
+
+# 运行期数据：库、日志、证据、导出、临时跑批
+zhunxun/data/*.db
+zhunxun/data/*.db-*
+zhunxun/data/logs/
+zhunxun/data/evidence/
+zhunxun/data/exports/
+zhunxun/data/reports/
+zhunxun/data/demo_run*/
+zhunxun/data/tmp_*/
+
+# 但保留样例视频与说明
+!zhunxun/data/samples/
+!zhunxun/data/samples/**
+
+# 内部资料，不公开
+交接文档-帧巡.md
+_work/
+_归档_课件通/
+~$*

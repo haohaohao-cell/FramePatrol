@@ -1,0 +1,13 @@
+[
+  {
+    "name": "示例-左侧通道占用",
+    "event_type": "passage_blocked",
+    "classes": [0, 24, 26, 28, 56],
+    "polygon": [[0.0, 0.24], [0.30, 0.24], [0.30, 0.55], [0.0, 0.55]],
+    "dwell_s": 3,
+    "conf_thr": 0.35,
+    "cooldown_s": 6,
+    "severity": "high",
+    "enabled": true
+  }
+]

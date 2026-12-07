@@ -1,0 +1,135 @@
+import pytest
+
+from zhunxun.ai_core.detector import Detection
+from zhunxun.ai_core.rule_engine import (
+    Rule,
+    RuleEngine,
+    RuleError,
+    load_rules,
+    point_in_polygon,
+)
+
+FRAME = (240, 320)  # h, w
+
+
+def _det(x=160.0, y=180.0, score=0.8, class_id=0, w=20.0, h=50.0):
+    return Detection(
+        class_id=class_id,
+        class_name="person",
+        score=score,
+        box=(x - w / 2, y - h, x + w / 2, y),
+    )
+
+
+def _rule(**overrides):
+    payload = {
+        "name": "测试",
+        "event_type": "passage_blocked",
+        "classes": [0],
+        "polygon": [[0.2, 0.2], [0.8, 0.2], [0.8, 1.0], [0.2, 1.0]],
+        "dwell_s": 2.5,
+        "conf_thr": 0.4,
+        "cooldown_s": 10.0,
+        "severity": "high",
+    }
+    payload.update(overrides)
+    rule = Rule(
+        id=1,
+        name=payload["name"],
+        event_type=payload["event_type"],
+        classes=frozenset(payload["classes"]),
+        polygon=tuple(tuple(p) for p in payload["polygon"]),
+        dwell_s=payload["dwell_s"],
+        conf_thr=payload["conf_thr"],
+        cooldown_s=payload["cooldown_s"],
+        severity=payload["severity"],
+    )
+    return rule
+
+
+def test_point_in_polygon():
+    square = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+    assert point_in_polygon(0.5, 0.5, square)
+    assert not point_in_polygon(0.1, 0.5, square)
+    assert not point_in_polygon(0.5, 0.9, square)
+    assert not point_in_polygon(0.5, 0.5, [[0.0, 0.0], [1.0, 1.0]])
+
+
+def test_event_emitted_at_dwell_and_extended_on_flush():
+    engine = RuleEngine([_rule()], max_gap_s=2.5)
+    drafts = []
+    for second in range(6):
+        result = engine.update(second, [_det()], frame_no=second, frame_shape=FRAME)
+        drafts.extend(result.drafts)
+    assert len(drafts) == 1
+    draft = drafts[0]
+    assert draft.start_ts == pytest.approx(0.0)
+    assert draft.end_ts == pytest.approx(3.0)
+    assert draft.duration >= 2.5
+
+    closed = engine.flush()
+    assert len(closed.updates) == 1
+    assert closed.updates[0].end_ts == pytest.approx(5.0)
+    assert closed.updates[0].duration == pytest.approx(5.0)
+
+
+def test_outside_roi_never_emits():
+    engine = RuleEngine([_rule()])
+    for second in range(10):
+        result = engine.update(second, [_det(x=10, y=180)], frame_no=second, frame_shape=FRAME)
+        assert not result.drafts
+    assert not engine.flush().drafts
+
+
+def test_class_and_confidence_filter():
+    engine = RuleEngine([_rule(classes=[0], conf_thr=0.6)])
+    result = engine.update(0, [_det(class_id=2), _det(score=0.3)], frame_no=0, frame_shape=FRAME)
+    assert not result.drafts
+    assert engine.stats.hits == 0
+
+
+def test_gap_closes_run_and_cooldown_blocks_new_event():
+    engine = RuleEngine([_rule(dwell_s=2.5, cooldown_s=10.0)], max_gap_s=2.5)
+    for second in range(4):
+        engine.update(second, [_det()], frame_no=second, frame_shape=FRAME)
+    # 离开：6 秒时 gap > 2.5，旧片段结束，同时新命中被冷却拦住。
+    result = engine.update(6.0, [_det()], frame_no=60, frame_shape=FRAME)
+    assert not result.drafts
+    assert engine.stats.cooldown_skips >= 1
+
+    # 冷却期后重新进入，3 秒后再次出事件。
+    drafts = []
+    for second in (13.0, 14.0, 15.0, 16.0):
+        drafts.extend(
+            engine.update(second, [_det()], frame_no=int(second * 10), frame_shape=FRAME).drafts
+        )
+    assert len(drafts) == 1
+    assert drafts[0].start_ts == pytest.approx(13.0)
+
+
+def test_low_confidence_hit_does_not_start_event():
+    engine = RuleEngine([_rule(conf_thr=0.7)])
+    for second in range(5):
+        engine.update(second, [_det(score=0.5)], frame_no=second, frame_shape=FRAME)
+    assert not engine.flush().drafts
+    assert engine.stats.hits == 0
+
+
+def test_load_rules_demo():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "resources" / "rules.demo.json"
+    rules = load_rules(path)
+    assert len(rules) == 1
+    assert rules[0].enabled
+
+
+def test_load_rules_rejects_bad_polygon(tmp_path):
+    path = tmp_path / "rules.json"
+    path.write_text(
+        '[{"name":"x","event_type":"e","classes":[0],"polygon":[[0,0],[1,1]],'
+        '"dwell_s":1,"conf_thr":0.5,"cooldown_s":1,"severity":"high"}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(RuleError):
+        load_rules(path)

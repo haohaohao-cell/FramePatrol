@@ -1,0 +1,506 @@
+"""最小可运行流水线：解码 → 自适应采样 → 单帧推理 → ROI 判定 → 事件/证据入库。
+
+这一版是**顺序单线程**（正确性优先），接口按交接文档 §6 的并发模型预留：
+
+    decode loop ──frame──> sampler ──sampled──> detector ──detections──> RuleEngine
+                                                  │                         │
+                                                  └──── evidence frame ─────┴──> SQLite
+
+后续把 detector 换成推理线程池、解码放独立线程时，本模块的
+``run()`` 统计字段和回调签名保持不变。
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ..logger import get_logger
+from ..storage import Database
+from .detector import Detection, YoloV8Onnx
+from .recheck import Rechecker
+from .rule_engine import EngineResult, EventDraft, Rule, RuleEngine
+from .sampler import AdaptiveSampler, SamplerParams
+
+logger = get_logger("ai_core.pipeline")
+
+ProgressCallback = Callable[[float, float], None]
+
+
+class PipelineError(RuntimeError):
+    """视频打不开或流水线无法继续。"""
+
+
+class PipelineCancelled(PipelineError):
+    """调用方通过 should_stop 请求中止。"""
+
+
+@dataclass
+class RunStats:
+    video_id: int = 0
+    video_path: str = ""
+    width: int = 0
+    height: int = 0
+    fps: float = 0.0
+    duration_s: float = 0.0
+    processed_s: float = 0.0
+    frames_total: int = 0
+    frames_sampled: int = 0
+    detections_total: int = 0
+    events_total: int = 0
+    evidence_total: int = 0
+    decode_s: float = 0.0
+    sample_s: float = 0.0
+    infer_s: float = 0.0
+    rule_s: float = 0.0
+    evidence_s: float = 0.0
+    db_s: float = 0.0
+    total_s: float = 0.0
+    infer_ms_avg: float = 0.0
+    sampled_fps: float = 0.0
+    baseline_5fps: int = 0
+    sampling_reduction: float = 0.0
+    throughput_x: float = 0.0
+    model: str = ""
+    providers: list[str] = field(default_factory=list)
+    sampler: dict[str, float] = field(default_factory=dict)
+    recheck_total: int = 0
+    recheck_improved: int = 0
+    recheck_raised: int = 0
+    recheck_s: float = 0.0
+
+    def as_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass
+class _FrameRecord:
+    frame_no: int
+    ts: float
+    frame: np.ndarray
+    detections: list[Detection]
+
+
+class VideoPipeline:
+    def __init__(
+        self,
+        db: Database,
+        detector: YoloV8Onnx,
+        rules: Sequence[Rule],
+        *,
+        data_dir: str | Path,
+        evidence_dir: str | Path | None = None,
+        sampler_params: SamplerParams | None = None,
+        save_evidence: bool = True,
+        max_gap_s: float = 2.5,
+        ring_size: int = 24,
+        progress_cb: ProgressCallback | None = None,
+        rechecker: Rechecker | None = None,
+    ) -> None:
+        self.db = db
+        self.detector = detector
+        self.rechecker = rechecker
+        self.rules = list(rules)
+        self.data_dir = Path(data_dir)
+        self.evidence_dir = Path(evidence_dir) if evidence_dir else self.data_dir / "evidence"
+        self.sampler_params = sampler_params or SamplerParams()
+        self.save_evidence = save_evidence
+        self.progress_cb = progress_cb
+        self.ring: deque[_FrameRecord] = deque(maxlen=max(4, int(ring_size)))
+        self.engine = RuleEngine(self.rules, max_gap_s=max_gap_s)
+        self._open_events: dict[str, int] = {}
+        self._last_progress_call = 0.0
+        self._last_db_progress = 0.0
+
+    # ------------------------------------------------------------------ 主流程
+    def run(
+        self,
+        video_path: str | Path,
+        *,
+        max_seconds: float | None = None,
+        video_id: int | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> RunStats:
+        """处理一段视频。
+
+        video_id: 界面导入时已建好的 videos 记录；为空则新建。
+        should_stop: 每帧检查一次，返回 True 时抛 :class:`PipelineCancelled`。
+        """
+        path = Path(video_path)
+        if not path.is_file():
+            raise PipelineError(f"视频不存在: {path}")
+
+        cap = cv2.VideoCapture(str(path))
+        if not cap.isOpened():
+            raise PipelineError(f"无法打开视频（编码器不支持或文件损坏）: {path}")
+
+        stats = RunStats(video_path=str(path), model=self.detector.model_path.name)
+        stats.providers = list(self.detector.providers)
+        stats.sampler = {
+            "fps_min": self.sampler_params.fps_min,
+            "fps_max": self.sampler_params.fps_max,
+            "diff_thr": self.sampler_params.diff_thr,
+            "blur_thr": self.sampler_params.blur_thr,
+        }
+
+        try:
+            stats.width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            stats.height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            raw_fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            stats.fps = raw_fps if 0.0 < raw_fps <= 240.0 else 25.0
+            frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            stats.duration_s = frame_count / stats.fps if frame_count > 0 else 0.0
+            stats.processed_s = (
+                min(stats.duration_s, float(max_seconds))
+                if max_seconds is not None and stats.duration_s > 0
+                else stats.duration_s
+            )
+
+            if video_id is None:
+                stats.video_id = self.db.insert_video(
+                    str(path.resolve()),
+                    fps=stats.fps,
+                    width=stats.width,
+                    height=stats.height,
+                    duration=stats.duration_s,
+                    status="processing",
+                )
+            else:
+                stats.video_id = int(video_id)
+                self.db.update_video(
+                    stats.video_id,
+                    fps=stats.fps,
+                    width=stats.width,
+                    height=stats.height,
+                    duration=stats.duration_s,
+                    status="processing",
+                    progress=0.0,
+                )
+            rule_ids = self.db.sync_rules([rule.as_dict() for rule in self.rules])
+            rule_db_ids = {rule.id: rule_ids.get(rule.name) for rule in self.rules}
+
+            sampler = AdaptiveSampler(self.sampler_params)
+            self.engine.reset()
+            if self.rechecker is not None:
+                self.rechecker.reset()
+            self._open_events.clear()
+            self.ring.clear()
+
+            started = time.perf_counter()
+            frame_no = 0
+            last_frame_ts = 0.0
+            while True:
+                if should_stop is not None and should_stop():
+                    raise PipelineCancelled("用户取消处理")
+                tick = time.perf_counter()
+                ok, frame = cap.read()
+                stats.decode_s += time.perf_counter() - tick
+                if not ok or frame is None:
+                    break
+
+                # 某些容器 POS_MSEC 不准，统一用帧序号 / fps，评测可复现。
+                ts = frame_no / stats.fps
+                last_frame_ts = ts
+                if max_seconds is not None and ts > float(max_seconds) + 1e-9:
+                    break
+
+                stats.frames_total += 1
+
+                tick = time.perf_counter()
+                decision = sampler.update(ts, frame, frame_no=frame_no)
+                stats.sample_s += time.perf_counter() - tick
+
+                if not decision.should_sample:
+                    self._maybe_progress(stats, ts)
+                    frame_no += 1
+                    continue
+
+                stats.frames_sampled += 1
+                tick = time.perf_counter()
+                detections = self.detector.detect(frame)
+                stats.infer_s += time.perf_counter() - tick
+                if self.rechecker is not None:
+                    detections = self.rechecker.refine(frame, detections)
+                stats.detections_total += len(detections)
+
+                record = _FrameRecord(frame_no, ts, frame, detections)
+                self.ring.append(record)
+
+                tick = time.perf_counter()
+                result = self.engine.update(
+                    ts, detections, frame_no=frame_no, frame_shape=frame.shape[:2]
+                )
+                stats.rule_s += time.perf_counter() - tick
+
+                if result:
+                    tick = time.perf_counter()
+                    self._persist(result, stats, rule_db_ids, current=record)
+                    stats.db_s += time.perf_counter() - tick
+
+                self._maybe_progress(stats, ts)
+                frame_no += 1
+
+            tick = time.perf_counter()
+            result = self.engine.flush()
+            stats.rule_s += time.perf_counter() - tick
+            if result:
+                tick = time.perf_counter()
+                fallback = self.ring[-1] if self.ring else None
+                self._persist(result, stats, rule_db_ids, current=fallback)
+                stats.db_s += time.perf_counter() - tick
+
+            stats.total_s = time.perf_counter() - started
+            if self.rechecker is not None:
+                rs = self.rechecker.stats
+                stats.recheck_total, stats.recheck_improved = rs.total, rs.improved
+                stats.recheck_raised, stats.recheck_s = rs.raised, rs.seconds
+            stats.events_total = len(self.db.list_events(stats.video_id))
+            stats.evidence_total = sum(
+                len(self.db.list_evidence(int(event["id"])))
+                for event in self.db.list_events(stats.video_id)
+            )
+            stats.infer_ms_avg = (
+                stats.infer_s * 1000.0 / stats.frames_sampled if stats.frames_sampled else 0.0
+            )
+            stats.sampled_fps = (
+                stats.frames_sampled / stats.processed_s if stats.processed_s > 0 else 0.0
+            )
+            stats.baseline_5fps = int(stats.processed_s * 5) + 1
+            stats.sampling_reduction = (
+                1.0 - stats.frames_sampled / stats.baseline_5fps
+                if stats.baseline_5fps
+                else 0.0
+            )
+            stats.throughput_x = (
+                stats.processed_s / stats.total_s if stats.total_s > 0 else 0.0
+            )
+
+            self.db.update_video(stats.video_id, status="done", progress=1.0)
+            self._emit_progress(1.0, last_frame_ts)
+            logger.info(
+                "处理完成 video_id=%d 帧 %d/%d（采样 %.1f%%）检测 %d 个目标 事件 %d 条 "
+                "耗时 %.2fs（%.2fx 实时，单帧推理 %.1f ms）",
+                stats.video_id,
+                stats.frames_sampled,
+                stats.frames_total,
+                stats.frames_sampled / stats.frames_total * 100
+                if stats.frames_total
+                else 0.0,
+                stats.detections_total,
+                stats.events_total,
+                stats.total_s,
+                stats.throughput_x,
+                stats.infer_ms_avg,
+            )
+            return stats
+        except PipelineCancelled:
+            if stats.video_id:
+                self.db.update_video(stats.video_id, status="cancelled")
+            logger.info("处理已取消: %s", path)
+            raise
+        except Exception:
+            if stats.video_id:
+                try:
+                    self.db.update_video(stats.video_id, status="failed")
+                except Exception:  # pragma: no cover - 保留原始异常
+                    logger.exception("标记视频失败状态时出错")
+            logger.exception("视频处理失败: %s", path)
+            raise
+        finally:
+            cap.release()
+
+    # ------------------------------------------------------------------ 入库
+    def _persist(
+        self,
+        result: EngineResult,
+        stats: RunStats,
+        rule_db_ids: dict[int, int | None],
+        *,
+        current: _FrameRecord | None,
+    ) -> None:
+        for draft in result.drafts:
+            record = self._find_record(draft.evidence_frame_no) or current
+            if record is None:
+                logger.warning("事件 %s 找不到证据帧，跳过入库", draft.token)
+                continue
+            tick = time.perf_counter()
+            thumb_path, evidence_written = self._write_evidence(
+                stats.video_id, draft, record
+            )
+            stats.evidence_s += time.perf_counter() - tick
+
+            tick = time.perf_counter()
+            try:
+                if evidence_written and thumb_path:
+                    event_id, _ = self.db.add_event_with_evidence(
+                        video_id=stats.video_id,
+                        rule_id=rule_db_ids.get(draft.rule.id),
+                        start_ts=draft.start_ts,
+                        end_ts=draft.end_ts,
+                        duration=draft.duration,
+                        severity=draft.severity,
+                        conf_avg=draft.conf_avg,
+                        frame_no=record.frame_no,
+                        ts=record.ts,
+                        thumb_path=thumb_path,
+                        bbox=draft.bbox,
+                        conf=draft.peak_conf,
+                        stage="first",
+                    )
+                else:
+                    with self.db.transaction():
+                        event_id = self.db.insert_event(
+                            stats.video_id,
+                            rule_db_ids.get(draft.rule.id),
+                            draft.start_ts,
+                            draft.end_ts,
+                            draft.duration,
+                            draft.severity,
+                            draft.conf_avg,
+                        )
+                self._open_events[draft.token] = event_id
+            finally:
+                stats.db_s += time.perf_counter() - tick
+            logger.info(
+                "事件 #%s [%s] %.1fs-%.1fs（%.1fs，conf=%.2f）frame=%d",
+                event_id,
+                draft.rule.name,
+                draft.start_ts,
+                draft.end_ts,
+                draft.duration,
+                draft.conf_avg,
+                record.frame_no,
+            )
+
+        for update in result.updates:
+            event_id = self._open_events.pop(update.token, None)
+            if event_id is None:
+                logger.debug("收到未登记事件的更新: %s", update.token)
+                continue
+            tick = time.perf_counter()
+            try:
+                self.db.update_event(
+                    event_id,
+                    end_ts=update.end_ts,
+                    duration=update.duration,
+                    conf_avg=update.conf_avg,
+                )
+            finally:
+                stats.db_s += time.perf_counter() - tick
+
+    def _find_record(self, frame_no: int) -> _FrameRecord | None:
+        for record in reversed(self.ring):
+            if record.frame_no == frame_no:
+                return record
+        return None
+
+    def _write_evidence(
+        self, video_id: int, draft: EventDraft, record: _FrameRecord
+    ) -> tuple[str, bool]:
+        """返回 (数据库中的相对路径, 是否真的写了文件)。"""
+        if not self.save_evidence:
+            return "", False
+        event_dir = self.evidence_dir / f"video_{video_id:04d}"
+        event_dir.mkdir(parents=True, exist_ok=True)
+        token = draft.token.replace("@", "_").replace(":", "_")
+        filename = f"evt_{token}_{record.frame_no:06d}.jpg"
+        path = event_dir / filename
+        annotated = self._annotate(record, draft)
+        ok, buffer = cv2.imencode(
+            ".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85]
+        )
+        if not ok:
+            logger.warning("证据帧编码失败: %s", path)
+            return "", False
+        # 不用 cv2.imwrite：Windows 下 OpenCV 对非 ASCII 路径会静默失败，
+        # 而本项目的目录名可能是中文（如 D:\python课作业）。
+        path.write_bytes(buffer.tobytes())
+        try:
+            rel = path.relative_to(self.data_dir).as_posix()
+        except ValueError:
+            rel = str(path.resolve())
+        return rel, True
+
+    def _annotate(self, record: _FrameRecord, draft: EventDraft) -> np.ndarray:
+        frame = record.frame.copy()
+        height, width = frame.shape[:2]
+        color = (32, 32, 220) if draft.severity == "high" else (0, 165, 255)
+
+        polygon = np.array(
+            [[int(x * width), int(y * height)] for x, y in draft.rule.polygon],
+            dtype=np.int32,
+        )
+        cv2.polylines(frame, [polygon], True, (0, 220, 0), 2)
+
+        for det in record.detections:
+            x1, y1, x2, y2 = (int(v) for v in det.box)
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (160, 160, 160), 1)
+            cv2.putText(
+                frame,
+                f"{det.class_name} {det.score:.2f}",
+                (x1, max(12, y1 - 4)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.42,
+                (160, 160, 160),
+                1,
+                cv2.LINE_AA,
+            )
+
+        x1, y1, x2, y2 = (int(v) for v in draft.bbox)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
+
+        label = (
+            f"{draft.rule.event_type.upper()} #{draft.rule.id}  conf {draft.peak_conf:.2f}  "
+            f"t={draft.start_ts:.1f}s  dwell={draft.duration:.1f}s"
+        )
+        cv2.rectangle(frame, (0, 0), (width, 30), (20, 20, 20), -1)
+        cv2.putText(
+            frame,
+            label,
+            (8, 21),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            frame,
+            f"FRAME {record.frame_no}  T={record.ts:.2f}s  {width}x{height}",
+            (8, height - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+        return frame
+
+    # ------------------------------------------------------------------ 进度
+    def _maybe_progress(self, stats: RunStats, ts: float) -> None:
+        now = time.perf_counter()
+        denominator = stats.duration_s or 1.0
+        progress = max(0.0, min(ts / denominator, 0.999))
+        if now - self._last_progress_call >= 0.2:
+            self._last_progress_call = now
+            self._emit_progress(progress, ts)
+        if stats.video_id and now - self._last_db_progress >= 1.0:
+            self._last_db_progress = now
+            try:
+                self.db.update_video(stats.video_id, progress=progress)
+            except Exception:  # pragma: no cover - 进度失败不应中断处理
+                logger.exception("更新进度失败")
+
+    def _emit_progress(self, progress: float, ts: float) -> None:
+        if self.progress_cb is None:
+            return
+        try:
+            self.progress_cb(progress, ts)
+        except Exception:  # pragma: no cover - UI 回调异常不拖垮流水线
+            logger.exception("进度回调异常")

@@ -1,0 +1,24 @@
+[
+  {
+    "name": "消防通道占用",
+    "event_type": "passage_blocked",
+    "classes": [0, 24, 26, 28, 56],
+    "polygon": [[0.1, 0.6], [0.9, 0.6], [0.9, 0.95], [0.1, 0.95]],
+    "dwell_s": 8,
+    "conf_thr": 0.45,
+    "cooldown_s": 30,
+    "severity": "high",
+    "enabled": true
+  },
+  {
+    "name": "闭馆后人员滞留",
+    "event_type": "loitering",
+    "classes": [0],
+    "polygon": [[0.0, 0.4], [1.0, 0.4], [1.0, 1.0], [0.0, 1.0]],
+    "dwell_s": 60,
+    "conf_thr": 0.4,
+    "cooldown_s": 120,
+    "severity": "medium",
+    "enabled": true
+  }
+]
