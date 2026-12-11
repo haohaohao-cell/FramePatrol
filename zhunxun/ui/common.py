@@ -39,6 +39,7 @@ class AppContext:
     session: Session
     data_dir: Path
     resources_dir: Path
+    token: str = ""
 
     @property
     def is_admin(self) -> bool:

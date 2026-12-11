@@ -1,6 +1,7 @@
 """视图汇总与登录窗口。
 
-8 个视图：登录、视频任务、导入与 ROI、事件列表、事件详情、统计报表、规则配置、用户与日志。
+8 个视图：登录、视频任务、导入与 ROI、事件列表、事件详情、统计报表、规则配置、
+用户管理、审计日志（管理员额外两页）。
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton, QVBoxLayout
 
 from ..auth import AuthError, AuthManager
-from .view_admin import RulesView, StatisticsView, UsersView
+from .view_admin import RulesView, StatisticsView, UsersView, AuditLogView
 from .view_events import EventDetailView, EventListView
 from .view_tasks import ImportView, VideoListView
 
@@ -84,7 +85,6 @@ class LoginDialog(QDialog):
         except AuthError as exc:
             self.error.setText(str(exc))
             self.password.clear()
-            self.auth.db.add_audit("login_failed", target=name)
             return
         self.login_success.emit(self.token)
         self.accept()
@@ -99,4 +99,5 @@ __all__ = [
     "StatisticsView",
     "RulesView",
     "UsersView",
+    "AuditLogView",
 ]

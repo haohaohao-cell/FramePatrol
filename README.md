@@ -6,7 +6,8 @@ YOLOv8n（ONNX，CPU）检测 → 按「区域 + 类别 + 持续时长 + 冷却�
 
 > 当前状态：**桌面端完整可用**。登录 → 导入视频 → 后台分析（可取消、显示剩余时间）
 > → 事件列表 → 证据与原视频回放 → 人工复核 → 统计图表 → HTML 巡检报告 / CSV 导出，
-> 已在样例视频上走通全流程。66 项 pytest 全部通过。
+> 已在样例视频上走通全流程。pytest 覆盖 70 项：认证/权限 13 项已在无 OpenCV 环境通过，
+> 完整套件需按 `requirements.txt` 装齐 OpenCV/onnxruntime。
 >
 > - 图形界面：`py -3.14 -m zhunxun.app`（默认账号 `admin` / `admin123`）
 > - 命令行：`py -3.14 -m zhunxun.run_minimal --video ...`
@@ -83,8 +84,9 @@ py -3.14 -m zhunxun.app
 | 事件列表 | 按视频/状态/等级筛选；导出 CSV；**一键生成 HTML 巡检报告** |
 | 事件详情 | 证据帧（检测框 + 区域 + 时间戳）；事件前 2 秒/开始/中段/结束/后 2 秒五张关键帧；**原视频回放**（拖动、播放、事件进行中区域变红）；确认/误报/撤销，复核后自动跳到下一条待复核 |
 | 统计报表 | 5 张数字卡片 + 4 张图（按规则、严重等级、按点位、复核状态），误报率按已复核事件计算 |
-| 规则配置 | **在视频首帧上点击画区域**（拖动顶点、右键删点）；设类别/持续/置信度/冷却/等级；JSON 导入导出；值班员只读 |
-| 用户与日志 | 新增用户、停用/启用、改密码；审计日志；一键备份、恢复（恢复前自动再备份） |
+| 规则配置 | **在视频首帧上点击画区域**（拖动顶点、右键删点）；设类别/持续/置信度/冷却/等级；JSON 导入导出；值班员修改会被服务层拒绝并写审计 |
+| 用户管理 | 新增用户、停用/启用、改密码、一键备份、恢复（恢复前自动再备份） |
+| 审计日志 | 独立页面：登录失败、越权尝试、账号/规则变更、备份导出；仅管理员可见 |
 
 导出文件默认在 `zhunxun\data\exports\`。HTML 报告是单文件（图表、证据图都内嵌），
 可直接拷走或打印。
@@ -126,7 +128,8 @@ py -3.14 -m zhunxun.app
 **数据、权限、导出**
 - `storage.py`：8 张表、完整 CRUD、带筛选的事件查询、人工复核（同事务写审计）、
   统计汇总、规则编辑、备份/恢复。
-- `auth.py`：PBKDF2 加盐（60 万次迭代）、会话 8 小时过期、角色权限、审计。
+- `auth.py`：PBKDF2 加盐（60 万次迭代）、会话 8 小时过期、服务层角色校验（用户管理/
+  改密/规则修改都要求 token）、越权写 `permission_denied` 审计。
 - `resource.py`：模型/规则/配置自检，源码运行与打包运行两种路径。
 - `exporter.py`：CSV（带 BOM，Excel 直接打开）与单文件 HTML 报告；原子写，
   目录只读/文件被占用时抛 `ExportError`，界面提示重试。
@@ -134,7 +137,7 @@ py -3.14 -m zhunxun.app
 
 **界面**（`ui/`，不直接写 SQL）
 - `main_window.py` 导航与页面联动；`views.py` 登录窗口；`view_tasks.py` 导入与任务；
-  `view_events.py` 事件列表、详情、视频回放；`view_admin.py` 统计、规则、用户；
+  `view_events.py` 事件列表、详情、视频回放；`view_admin.py` 统计、规则、用户管理、审计日志；
   `roi_canvas.py` 区域标定画布；`dialogs.py` 规则/用户/密码对话框；
   `worker.py` 后台分析线程（独立数据库连接）。
 
@@ -175,7 +178,7 @@ D:\python课作业\
    │  ├─ views.py               登录窗口 + 各页面汇总
    │  ├─ view_tasks.py          导入分析、视频任务
    │  ├─ view_events.py         事件列表、事件详情、视频回放
-   │  ├─ view_admin.py          统计报表、规则配置、用户与日志
+   │  ├─ view_admin.py          统计报表、规则配置、用户管理、审计日志
    │  ├─ roi_canvas.py          区域标定画布
    │  ├─ dialogs.py             规则/用户/密码对话框
    │  ├─ worker.py              后台分析线程
@@ -190,7 +193,7 @@ D:\python课作业\
    │  ├─ demo_run\              实测产物：db + evidence + run.json
    │  ├─ exports\               导出的 CSV / HTML 报告
    │  └─ logs\
-   └─ tests\                    66 项 pytest
+   └─ tests\                    70 项 pytest
 ```
 
 硬约束仍然有效：`ai_core/` 不 import PySide6；`ui/` 不直接写 SQL（走 `storage.py`）。
@@ -258,11 +261,13 @@ py -3.14 -m pytest zhunxun\tests -v
   采样器静态/运动/场景切换、ROI 判断、dwell/cooldown/间隔结束、ONNX 真图检测、
   假检测器端到端流水线、复用视频记录与取消。
 - **两阶段复核**：灰区筛选、裁剪外扩、分数只升不降、每帧上限。
-- **账号与资源**：PBKDF2、登录与会话、账号停用、改密码、资源自检。
+- **账号与权限**：PBKDF2、登录与会话、账号停用、改密码、服务层越权拦截与
+  `permission_denied` 审计、弱口令策略、资源自检。
 - **界面数据与导出**：带筛选的事件查询、人工复核写审计、误报率统计、规则编辑与删除、
   CSV（Excel 兼容）、单文件 HTML 报告、不可写路径报错。
 
-> 当前 **66 项测试全部通过**。
+> 当前认证/权限 13 项在无 OpenCV 环境下通过；完整 70 项需装齐
+> `opencv-python`、`onnxruntime`、`matplotlib` 后执行。
 > `test_model_detects_person` 需要 `yolov8n.onnx`；模型缺失时跳过。
 > 界面端到端（导入样例 → 分析 → 复核 → 导出）另用 offscreen 脚本验证过。
 
@@ -287,6 +292,7 @@ py -3.14 -m pytest zhunxun\tests -v
 ## 8. 参考
 
 - 立项报告：[`11_帧巡_立项报告.pdf`](11_帧巡_立项报告.pdf)
+- 权限与审计补丁：[`docs/权限与审计补丁.md`](docs/权限与审计补丁.md)
 - 最小链路设计与实测：[`docs/最小链路.md`](docs/最小链路.md)
 - 模型来源：[`zhunxun/resources/models/README.md`](zhunxun/resources/models/README.md)
 - 样例视频：[`zhunxun/data/samples/README.md`](zhunxun/data/samples/README.md)

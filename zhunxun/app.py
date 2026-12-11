@@ -69,7 +69,8 @@ def run_gui(argv: Sequence[str] | None = None) -> int:
             break
         session = auth.get_session(login.token)
         ctx = AppContext(db=db, db_path=db_path, config=config, auth=auth, session=session,
-                         data_dir=ddir, resources_dir=paths.resources)
+                         data_dir=ddir, resources_dir=paths.resources,
+                         token=login.token or "")
         window = MainWindow(ctx)
         relogin = {"flag": False}
         window.logout_requested.connect(lambda: relogin.update(flag=True))

@@ -1,4 +1,4 @@
-"""统计报表、规则配置、用户与日志（含备份恢复）。"""
+"""统计报表、规则配置、用户管理、审计日志（含备份恢复）。"""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import viz
+from ..auth import AuthError
 from .common import (
     EVENT_TYPE_TEXT,
     ROLE_TEXT,
@@ -112,7 +113,9 @@ class RulesView(QWidget):
                                  "等级", "状态"], stretch_col=3)
         self.table.doubleClicked.connect(self.edit_rule)
         layout.addWidget(self.table)
-        self.readonly_label = QLabel("当前账号为值班员，只能查看规则；修改请联系管理员。")
+        self.readonly_label = QLabel(
+            "当前账号为值班员：可查看规则；新增/编辑/删除/导入会被拒绝并写入审计日志。"
+        )
         self.readonly_label.setStyleSheet("color:#e67e22;")
         layout.addWidget(self.readonly_label)
 
@@ -121,11 +124,21 @@ class RulesView(QWidget):
         self.del_btn.clicked.connect(self.delete_rule)
         self.import_btn.clicked.connect(self.import_json)
         self.export_btn.clicked.connect(self.export_json)
-        admin = ctx.is_admin
-        for b in (self.add_btn, self.edit_btn, self.del_btn, self.import_btn):
-            b.setVisible(admin)
-        self.readonly_label.setVisible(not admin)
+        self.readonly_label.setVisible(not ctx.is_admin)
         self.refresh()
+
+    def _require_admin(self, action: str) -> bool:
+        """服务层权限校验：值班员点击修改也会被拒并留审计，而不是只藏按钮。"""
+
+        try:
+            self.ctx.auth.require_admin(self.ctx.token, action=action)
+            return True
+        except AuthError as exc:
+            QMessageBox.warning(
+                self, "没有权限",
+                f"{exc}\n\n本次越权尝试已写入审计日志，管理员可在“审计日志”中查看。",
+            )
+            return False
 
     def refresh(self) -> None:
         rows = self.ctx.db.list_rules()
@@ -159,6 +172,8 @@ class RulesView(QWidget):
         }
 
     def _save(self, dialog: RuleDialog, rule_id: int | None) -> bool:
+        if not self._require_admin("rule_save"):
+            return False
         value = dialog.value()
         names = {r["name"]: r["id"] for r in self.ctx.db.list_rules()}
         if value["name"] in names and names[value["name"]] != rule_id:
@@ -172,7 +187,7 @@ class RulesView(QWidget):
         return True
 
     def add_rule(self) -> None:
-        if not self.ctx.is_admin:
+        if not self._require_admin("rule_create"):
             return
         dialog = RuleDialog(self, background=self._background())
         while dialog.exec():
@@ -180,7 +195,7 @@ class RulesView(QWidget):
                 break
 
     def edit_rule(self) -> None:
-        if not self.ctx.is_admin:
+        if not self._require_admin("rule_update"):
             return
         rid = selected_key(self.table)
         row = self.ctx.db.get_rule(int(rid)) if rid is not None else None
@@ -192,8 +207,10 @@ class RulesView(QWidget):
                 break
 
     def delete_rule(self) -> None:
+        if not self._require_admin("rule_delete"):
+            return
         rid = selected_key(self.table)
-        if rid is None or not self.ctx.is_admin:
+        if rid is None:
             return
         if QMessageBox.question(self, "删除规则",
                                 "删除后历史事件保留，但不再显示规则名。确定删除？"
@@ -207,6 +224,8 @@ class RulesView(QWidget):
     def import_json(self) -> None:
         from ..ai_core.rule_engine import RuleError, load_rules
 
+        if not self._require_admin("rule_import"):
+            return
         path, _ = QFileDialog.getOpenFileName(self, "导入规则", str(self.ctx.resources_dir),
                                               "JSON (*.json)")
         if not path:
@@ -231,14 +250,16 @@ class RulesView(QWidget):
             QMessageBox.information(self, "导出完成", f"已保存到 {path}")
 
 
-# ===================================================================== 用户与日志
+# ===================================================================== 用户
 class UsersView(QWidget):
+    """用户管理：账号与备份恢复；审计日志已拆成独立页面。"""
+
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
-        layout.addWidget(page_title("用户与日志", "账号管理、操作审计、数据备份"))
+        layout.addWidget(page_title("用户管理", "账号管理、数据备份；操作留痕见“审计日志”"))
         tabs = QTabWidget()
         layout.addWidget(tabs, 1)
 
@@ -259,14 +280,6 @@ class UsersView(QWidget):
         self.user_table = make_table(["ID", "用户名", "角色", "状态", "创建时间", "最后登录"])
         ul.addWidget(self.user_table)
         tabs.addTab(users, "账号")
-
-        # 审计日志
-        audit = QWidget()
-        al = QVBoxLayout(audit)
-        self.audit_table = make_table(["ID", "时间", "用户", "操作", "对象", "详情"],
-                                      stretch_col=5)
-        al.addWidget(self.audit_table)
-        tabs.addTab(audit, "审计日志")
 
         # 备份恢复
         backup = QWidget()
@@ -292,7 +305,11 @@ class UsersView(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
-        rows = self.ctx.auth.list_users()
+        try:
+            rows = self.ctx.auth.list_users(self.ctx.token)
+        except AuthError as exc:
+            QMessageBox.warning(self, "没有权限", str(exc))
+            return
         self.user_table.setRowCount(len(rows))
         for i, u in enumerate(rows):
             active = u["status"] == "active"
@@ -300,11 +317,6 @@ class UsersView(QWidget):
                 u["id"], u["username"], ROLE_TEXT.get(u["role"], u["role"]),
                 "正常" if active else "已停用", u["created_at"] or "", u["last_login"] or "从未登录",
             ], colors={3: "#27ae60" if active else "#e74c3c"}, key=u["id"])
-        logs = self.ctx.db.list_audit(500)
-        self.audit_table.setRowCount(len(logs))
-        for i, a in enumerate(logs):
-            set_row(self.audit_table, i, [a["id"], a["created_at"], a["username"] or "-",
-                                          a["action"], a["target"] or "", a["detail"] or ""])
         self.backup_info.setText(f"数据库位置：{self.ctx.db_path}")
 
     def add_user(self) -> None:
@@ -312,9 +324,11 @@ class UsersView(QWidget):
         if not dialog.exec():
             return
         try:
-            self.ctx.auth.create_user(dialog.username.text().strip(), dialog.password.text(),
-                                      role=dialog.role.currentData())
-        except Exception as exc:  # 用户名重复等
+            self.ctx.auth.create_user(
+                dialog.username.text().strip(), dialog.password.text(),
+                role=dialog.role.currentData(), token=self.ctx.token,
+            )
+        except Exception as exc:  # 用户名重复、弱口令等
             QMessageBox.critical(self, "创建失败", f"{exc}")
             return
         self.refresh()
@@ -328,7 +342,11 @@ class UsersView(QWidget):
             return
         user = self.ctx.db.get_user(int(uid))
         new = "disabled" if user["status"] == "active" else "active"
-        self.ctx.auth.set_user_status(int(uid), new, admin_id=self.ctx.session.user_id)
+        try:
+            self.ctx.auth.set_user_status(int(uid), new, token=self.ctx.token)
+        except Exception as exc:
+            QMessageBox.critical(self, "操作失败", str(exc))
+            return
         self.refresh()
 
     def change_password(self) -> None:
@@ -336,14 +354,21 @@ class UsersView(QWidget):
         if not dialog.exec():
             return
         try:
-            self.ctx.auth.change_password(self.ctx.session.user_id, dialog.old.text(),
-                                          dialog.new.text())
+            self.ctx.auth.change_password(
+                self.ctx.session.user_id, dialog.old.text(), dialog.new.text(),
+                token=self.ctx.token,
+            )
         except Exception as exc:
             QMessageBox.critical(self, "修改失败", str(exc))
             return
         QMessageBox.information(self, "成功", "密码已修改。")
 
     def backup(self) -> None:
+        try:
+            self.ctx.auth.require_admin(self.ctx.token, action="db_backup")
+        except AuthError as exc:
+            QMessageBox.warning(self, "没有权限", str(exc))
+            return
         default = self.ctx.data_dir / "backups" / f"zhunxun_{datetime.now():%Y%m%d_%H%M%S}.db"
         default.parent.mkdir(parents=True, exist_ok=True)
         path, _ = QFileDialog.getSaveFileName(self, "备份数据库", str(default), "SQLite (*.db)")
@@ -361,6 +386,11 @@ class UsersView(QWidget):
                                 f"证据 {self.ctx.db.count('evidence')} 条。")
 
     def restore(self) -> None:
+        try:
+            self.ctx.auth.require_admin(self.ctx.token, action="db_restore")
+        except AuthError as exc:
+            QMessageBox.warning(self, "没有权限", str(exc))
+            return
         path, _ = QFileDialog.getOpenFileName(self, "选择备份文件",
                                               str(self.ctx.data_dir / "backups"), "SQLite (*.db)")
         if not path:
@@ -384,4 +414,40 @@ class UsersView(QWidget):
                                 f"恢复前的数据已另存为：{safety.name}")
 
 
-__all__ = ["StatisticsView", "RulesView", "UsersView", "os"]
+# ===================================================================== 审计日志
+class AuditLogView(QWidget):
+    """独立审计日志页：登录、越权、规则/账号变更、导出与备份都可查。"""
+
+    def __init__(self, ctx: AppContext) -> None:
+        super().__init__()
+        self.ctx = ctx
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        header = QHBoxLayout()
+        header.addWidget(page_title("审计日志", "登录、越权尝试、账号/规则变更与备份都会留痕"))
+        header.addStretch()
+        refresh = QPushButton("刷新")
+        refresh.setProperty("kind", "ghost")
+        refresh.clicked.connect(self.refresh)
+        header.addWidget(refresh)
+        layout.addLayout(header)
+        self.table = make_table(["ID", "时间", "用户", "操作", "对象", "详情"], stretch_col=5)
+        layout.addWidget(self.table, 1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        try:
+            self.ctx.auth.require_admin(self.ctx.token, action="audit_view")
+        except AuthError as exc:
+            QMessageBox.warning(self, "没有权限", str(exc))
+            return
+        rows = self.ctx.db.list_audit(500)
+        self.table.setRowCount(len(rows))
+        for i, a in enumerate(rows):
+            set_row(self.table, i, [
+                a["id"], a["created_at"], a["username"] or "-",
+                a["action"], a["target"] or "", a["detail"] or "",
+            ])
+
+
+__all__ = ["StatisticsView", "RulesView", "UsersView", "AuditLogView", "os"]

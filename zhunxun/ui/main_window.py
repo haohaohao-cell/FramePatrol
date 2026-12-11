@@ -27,6 +27,7 @@ from .views import (
     StatisticsView,
     UsersView,
     VideoListView,
+    AuditLogView,
 )
 
 
@@ -89,6 +90,7 @@ class MainWindow(QMainWindow):
         self.stats = StatisticsView(ctx)
         self.rules = RulesView(ctx)
         self.users = UsersView(ctx) if ctx.is_admin else None
+        self.audit = AuditLogView(ctx) if ctx.is_admin else None
 
         self._pages: list[tuple[str, QWidget]] = [
             ("导入分析", self.importer),
@@ -99,7 +101,9 @@ class MainWindow(QMainWindow):
             ("规则配置", self.rules),
         ]
         if self.users is not None:
-            self._pages.append(("用户与日志", self.users))
+            self._pages.append(("用户管理", self.users))
+        if self.audit is not None:
+            self._pages.append(("审计日志", self.audit))
         for text, page in self._pages:
             self.nav.addItem(QListWidgetItem(text))
             self.stack.addWidget(page)
@@ -154,7 +158,7 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             try:
                 self.ctx.auth.change_password(self.ctx.session.user_id, dialog.old.text(),
-                                              dialog.new.text())
+                                              dialog.new.text(), token=self.ctx.token)
                 QMessageBox.information(self, "成功", "密码已修改。")
             except Exception as exc:
                 QMessageBox.critical(self, "修改失败", str(exc))
