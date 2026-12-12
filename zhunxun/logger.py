@@ -48,7 +48,7 @@ def setup_logging(
     file_handler._zhunxun = True  # type: ignore[attr-defined]
     logger.addHandler(file_handler)
 
-    if console:
+    if console and sys.stderr is not None:
         stream_handler = logging.StreamHandler(stream=sys.stderr)
         stream_handler.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
         stream_handler._zhunxun = True  # type: ignore[attr-defined]

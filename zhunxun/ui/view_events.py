@@ -148,8 +148,8 @@ class EventListView(QWidget):
 
     # ------------------------------------------------------------ 导出
     def _export_dir(self) -> str:
-        from ..config import resolve_path
-        out = resolve_path(self.ctx.config["export"]["out_dir"])
+        from ..config import DATA_ROOT, resolve_path
+        out = resolve_path(self.ctx.config["export"]["out_dir"], DATA_ROOT)
         out.mkdir(parents=True, exist_ok=True)
         return str(out)
 

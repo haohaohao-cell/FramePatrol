@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -37,20 +36,13 @@ def get_resource_paths(data_dir: str | Path | None = None) -> ResourcePaths:
     Args:
         data_dir: 可选的数据目录覆盖值（从 config.json 读取）
     """
-    from .config import PACKAGE_ROOT, resolve_path
+    from .config import DATA_ROOT, PACKAGE_ROOT, resolve_path
 
-    if getattr(sys, "frozen", False):
-        # PyInstaller 打包后：只读资源在解包目录，数据目录放在 exe 旁边。
-        package = Path(sys.executable).parent
-        resources = Path(getattr(sys, "_MEIPASS", package)) / "resources"
-    else:
-        package = PACKAGE_ROOT
-        resources = PACKAGE_ROOT / "resources"
-
-    data = resolve_path(data_dir or "data", package)
+    resources = PACKAGE_ROOT / "resources"
+    data = resolve_path(data_dir or "data", DATA_ROOT)
 
     return ResourcePaths(
-        root=package,
+        root=PACKAGE_ROOT,
         resources=resources,
         models=resources / "models",
         data=data,
