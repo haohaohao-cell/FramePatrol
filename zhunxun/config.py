@@ -13,11 +13,13 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
+DATA_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else PACKAGE_ROOT
 DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "resources" / "config.json"
 
 DEFAULTS: dict[str, Any] = {
@@ -82,7 +84,7 @@ def resolve_path(value: str | os.PathLike[str], base: Path | None = None) -> Pat
 
 def data_dir(config: dict[str, Any]) -> Path:
     """返回并创建运行期数据目录。"""
-    path = resolve_path(config["app"]["data_dir"])
+    path = resolve_path(config["app"]["data_dir"], DATA_ROOT)
     path.mkdir(parents=True, exist_ok=True)
     return path
 

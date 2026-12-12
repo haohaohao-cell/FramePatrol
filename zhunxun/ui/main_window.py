@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
         self.events.open_event.connect(self._show_event)
         self.detail.back_requested.connect(lambda: self.goto(self.events))
         self.detail.status_changed.connect(lambda _eid: self.events.refresh())
+        self.importer.edit_region_requested.connect(self.rules.open_rule_editor)
+        self.rules.rules_changed.connect(self.importer.refresh)
         self.importer.processing_finished.connect(self._on_processed)
         self.importer.busy_changed.connect(
             lambda busy: self.statusBar().showMessage("后台分析中…" if busy else "就绪"))

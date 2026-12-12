@@ -6,6 +6,7 @@ SQLite 连接不能跨线程共用，所以线程内自己打开一个连接（W
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,8 @@ class VideoProcessWorker(QThread):
         video_path: str,
         video_id: int,
         max_gap_s: float = 2.5,
+        empty_reference: str | None = None,
+        use_first_frame_reference: bool = False,
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -42,6 +45,8 @@ class VideoProcessWorker(QThread):
         self.video_path = video_path
         self.video_id = video_id
         self.max_gap_s = max_gap_s
+        self.empty_reference = empty_reference
+        self.use_first_frame_reference = use_first_frame_reference
         self._stop = False
         self._started_at = 0.0
 
@@ -61,6 +66,15 @@ class VideoProcessWorker(QThread):
         self._started_at = time.perf_counter()
         db = None
         try:
+            reference = None
+            if self.empty_reference:
+                import cv2
+                import numpy as np
+
+                data = np.frombuffer(base64.b64decode(self.empty_reference, validate=True), np.uint8)
+                reference = cv2.imdecode(data, cv2.IMREAD_COLOR)
+                if reference is None:
+                    raise ValueError("空场参考图片无法读取")
             rules = parse_rules(self.rules)
             cfg_model = self.config["model"]
             cfg_sampler = self.config["sampler"]
@@ -108,6 +122,9 @@ class VideoProcessWorker(QThread):
                 self.video_path,
                 video_id=self.video_id,
                 should_stop=lambda: self._stop,
+                saved_rule_ids={rule["name"]: rule["db_id"] for rule in self.rules},
+                empty_reference=reference,
+                use_first_frame_reference=self.use_first_frame_reference,
             )
             self.succeeded.emit(stats.as_dict())
         except PipelineCancelled:

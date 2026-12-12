@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
 
+import cv2
+import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -25,7 +30,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..config import PACKAGE_ROOT
 from .common import (
+    EVENT_TYPE_TEXT,
     VIDEO_STATUS_TEXT,
     AppContext,
     bgr_to_pixmap,
@@ -113,6 +120,7 @@ class ImportView(QWidget):
 
     processing_finished = Signal(int)  # video_id
     busy_changed = Signal(bool)
+    edit_region_requested = Signal(object, object)  # rule_id, background
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -163,11 +171,44 @@ class ImportView(QWidget):
         sl.addWidget(add_site)
         right.addWidget(site_box)
 
-        rule_box = QGroupBox("3. 本次使用的规则")
+        reference_box = QGroupBox("空场参考")
+        reference_layout = QVBoxLayout(reference_box)
+        self.background_check = QCheckBox("比对空场，查找静置物品")
+        self.background_check.setChecked(True)
+        self.background_check.toggled.connect(self._update_reference)
+        reference_layout.addWidget(self.background_check)
+        self.reference_label = QLabel()
+        self.reference_label.setWordWrap(True)
+        reference_layout.addWidget(self.reference_label)
+        reference_buttons = QHBoxLayout()
+        self.choose_reference_btn = QPushButton("选空场图片")
+        self.choose_reference_btn.clicked.connect(self._choose_reference)
+        self.clear_reference_btn = QPushButton("改用视频首帧")
+        self.clear_reference_btn.clicked.connect(self._clear_reference)
+        reference_buttons.addWidget(self.choose_reference_btn)
+        reference_buttons.addWidget(self.clear_reference_btn)
+        reference_layout.addLayout(reference_buttons)
+        right.addWidget(reference_box)
+        self.site_combo.currentIndexChanged.connect(self._update_reference)
+
+        rule_box = QGroupBox("3. 监测区域")
         rl = QVBoxLayout(rule_box)
         self.rule_list = QListWidget()
         self.rule_list.itemChanged.connect(self._update_overlays)
+        self.rule_list.currentItemChanged.connect(self._update_region_buttons)
         rl.addWidget(self.rule_list)
+        hint = QLabel("勾选本次要分析的区域。")
+        rl.addWidget(hint)
+        self.add_region_btn = QPushButton("新建区域")
+        self.add_region_btn.clicked.connect(self._add_region)
+        self.edit_region_btn = QPushButton("编辑区域")
+        self.edit_region_btn.clicked.connect(self._edit_region)
+        self.rule_list.itemDoubleClicked.connect(self._edit_region)
+        tools = QHBoxLayout()
+        for button in (self.add_region_btn, self.edit_region_btn):
+            button.setVisible(ctx.is_admin)
+            tools.addWidget(button)
+        rl.addLayout(tools)
         form = QFormLayout()
         self.gap_spin = QDoubleSpinBox()
         self.gap_spin.setRange(0.5, 10)
@@ -216,18 +257,29 @@ class ImportView(QWidget):
         idx = self.site_combo.findData(current)
         self.site_combo.setCurrentIndex(max(idx, 0))
 
-        checked = self._checked_rule_ids()
+        selection = {}
+        for i in range(self.rule_list.count()):
+            item = self.rule_list.item(i)
+            selection[item.data(Qt.UserRole)] = item.checkState()
+        current = self.rule_list.currentItem()
+        current_id = current.data(Qt.UserRole) if current is not None else None
         self.rule_list.blockSignals(True)
         self.rule_list.clear()
         for r in self.ctx.db.list_rules():
-            item = QListWidgetItem(f"{r['name']}  （dwell {r['dwell_s']:g}s）")
+            type_label = EVENT_TYPE_TEXT.get(r["event_type"], r["event_type"])
+            item = QListWidgetItem(f"{r['name']}  ·  {type_label}")
             item.setData(Qt.UserRole, r["id"])
+            item.setToolTip(f"{type_label} · 持续 {r['dwell_s']:g} 秒")
             item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            on = (r["id"] in checked) if checked else bool(r["enabled"])
-            item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+            default = Qt.Checked if r["enabled"] else Qt.Unchecked
+            item.setCheckState(selection.get(r["id"], default))
             self.rule_list.addItem(item)
+            if r["id"] == current_id:
+                self.rule_list.setCurrentItem(item)
         self.rule_list.blockSignals(False)
         self._update_overlays()
+        self._update_region_buttons()
+        self._update_reference()
 
     def _checked_rule_ids(self) -> set[int]:
         out = set()
@@ -241,19 +293,83 @@ class ImportView(QWidget):
         ids = self._checked_rule_ids()
         rows = [r for r in self.ctx.db.list_rules() if r["id"] in ids]
         return [{
-            "name": r["name"], "event_type": r["event_type"],
+            "db_id": r["id"], "name": r["name"], "event_type": r["event_type"],
             "classes": json.loads(r["classes"]), "polygon": json.loads(r["polygon"]),
             "dwell_s": r["dwell_s"], "conf_thr": r["conf_thr"], "cooldown_s": r["cooldown_s"],
             "severity": r["severity"], "enabled": True,
         } for r in rows]
 
     def _update_overlays(self, *_args) -> None:
-        overlays = []
-        for i, rule in enumerate(self._selected_rules()):
-            overlays.append((rule["name"], [tuple(p) for p in rule["polygon"]],
-                             OVERLAY_COLORS[i % len(OVERLAY_COLORS)]))
+        checked = self._checked_rule_ids()
+        overlays = [
+            (row["name"], json.loads(row["polygon"]), OVERLAY_COLORS[i % len(OVERLAY_COLORS)],
+             row["id"] in checked)
+            for i, row in enumerate(self.ctx.db.list_rules())
+        ] if self.video_path else []
         self.canvas.set_overlays(overlays)
         self._update_start_enabled()
+
+    def _update_region_buttons(self, *_args) -> None:
+        available = self.ctx.is_admin and bool(self.video_path) and self.worker is None
+        self.add_region_btn.setEnabled(available)
+        self.edit_region_btn.setEnabled(available and self.rule_list.currentItem() is not None)
+
+    def _add_region(self) -> None:
+        if self.add_region_btn.isEnabled():
+            self.edit_region_requested.emit(None, self.canvas.pixmap())
+
+    def _edit_region(self, *_args) -> None:
+        if self.edit_region_btn.isEnabled():
+            rule_id = int(self.rule_list.currentItem().data(Qt.UserRole))
+            self.edit_region_requested.emit(rule_id, self.canvas.pixmap())
+
+    def _reference_key(self) -> str | None:
+        site_id = self.site_combo.currentData()
+        if site_id is not None:
+            return f"empty_reference.site.{site_id}"
+        if self.video_path:
+            digest = hashlib.sha256(os.path.normcase(self.video_path).encode()).hexdigest()
+            return f"empty_reference.video.{digest}"
+        return None
+
+    def _update_reference(self, *_args) -> None:
+        key = self._reference_key()
+        stored = self.ctx.db.get_setting(key) if key else None
+        enabled = self.background_check.isChecked()
+        self.reference_label.setText("已保存空场图片" if stored else
+                                     "默认使用视频首帧。首帧有占用物时，请选空场图片。")
+        self.reference_label.setVisible(enabled)
+        self.choose_reference_btn.setEnabled(enabled and key is not None and self.worker is None)
+        self.clear_reference_btn.setEnabled(enabled and bool(stored) and self.worker is None)
+
+    def _choose_reference(self) -> None:
+        key = self._reference_key()
+        if key is None:
+            return
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "选同一机位的空场图片", "", "图片 (*.jpg *.jpeg *.png *.bmp)")
+        if not filename:
+            return
+        try:
+            image = cv2.imdecode(np.frombuffer(Path(filename).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+            if image is None:
+                raise ValueError("无法读取图片")
+            h, w = image.shape[:2]
+            scale = min(1.0, 960 / max(w, h))
+            image = cv2.resize(image, (max(1, round(w * scale)), max(1, round(h * scale))))
+            ok, encoded = cv2.imencode(".jpg", image)
+            if not ok:
+                raise ValueError("无法保存图片")
+            self.ctx.db.set_setting(key, base64.b64encode(encoded.tobytes()).decode("ascii"))
+        except (OSError, ValueError, cv2.error) as exc:
+            QMessageBox.warning(self, "空场图片不可用", str(exc))
+        self._update_reference()
+
+    def _clear_reference(self) -> None:
+        key = self._reference_key()
+        if key:
+            self.ctx.db.set_setting(key, "")
+            self._update_reference()
 
     def _update_start_enabled(self) -> None:
         self.start_btn.setEnabled(bool(self.video_path) and bool(self._checked_rule_ids())
@@ -267,28 +383,32 @@ class ImportView(QWidget):
             self.load_video(path)
 
     def use_sample(self) -> None:
-        from ..config import PACKAGE_ROOT
-
         sample = PACKAGE_ROOT / "data" / "samples" / "vtest.avi"
         if not sample.exists():
             QMessageBox.warning(self, "找不到样例", "data/samples/vtest.avi 不存在。")
             return
-        self.load_video(str(sample))
+        if not self.load_video(str(sample)):
+            return
         # 样例视频配套「示例-左侧通道占用」规则
+        self.rule_list.blockSignals(True)
         for i in range(self.rule_list.count()):
             item = self.rule_list.item(i)
             item.setCheckState(Qt.Checked if item.text().startswith("示例") else Qt.Unchecked)
+        self.rule_list.blockSignals(False)
+        self._update_overlays()
+        self.background_check.setChecked(False)
         self.gap_spin.setValue(1.0)
 
-    def load_video(self, path: str) -> None:
+    def load_video(self, path: str) -> bool:
         frame, info = read_first_frame(path)
         if frame is None:
             QMessageBox.critical(self, "无法打开视频",
                                  "视频无法解码：文件可能已损坏或编码格式不受支持。")
-            return
+            return False
         self.video_path = path
         self.video_info = info
         self.canvas.set_pixmap(bgr_to_pixmap(frame))
+        self.background_check.setChecked(True)
         size_mb = os.path.getsize(path) / 1024 / 1024
         self.file_label.setText(Path(path).name)
         self.file_label.setToolTip(path)
@@ -297,7 +417,10 @@ class ImportView(QWidget):
             f"{fmt_duration(info['duration'])} · {info['frames']} 帧 · {size_mb:.1f} MB")
         self.status_label.setText("就绪")
         self.progress.setValue(0)
-        self._update_start_enabled()
+        self._update_overlays()
+        self._update_region_buttons()
+        self._update_reference()
+        return True
 
     def add_site(self) -> None:
         name, ok = QInputDialog.getText(self, "新建点位", "点位名称（如：图书馆一楼东侧通道）")
@@ -311,6 +434,9 @@ class ImportView(QWidget):
         rules = self._selected_rules()
         if not self.video_path or not rules:
             return
+        reference_key = self._reference_key()
+        use_background = self.background_check.isChecked()
+        empty_reference = self.ctx.db.get_setting(reference_key) if use_background and reference_key else None
         info = self.video_info
         video_id = self.ctx.db.insert_video(
             str(Path(self.video_path).resolve()), fps=info.get("fps"), width=info.get("width"),
@@ -324,6 +450,8 @@ class ImportView(QWidget):
         self.worker = VideoProcessWorker(
             db_path=self.ctx.db_path, config=self.ctx.config, rules=rules,
             video_path=self.video_path, video_id=video_id, max_gap_s=self.gap_spin.value(),
+            empty_reference=empty_reference,
+            use_first_frame_reference=use_background,
             parent=self)
         self.worker.progress.connect(self._on_progress)
         self.worker.succeeded.connect(self._on_success)
@@ -344,7 +472,10 @@ class ImportView(QWidget):
         self.cancel_btn.setEnabled(busy)
         self.rule_list.setEnabled(not busy)
         self.site_combo.setEnabled(not busy)
+        self.background_check.setEnabled(not busy)
         self.busy_changed.emit(busy)
+        self._update_region_buttons()
+        self._update_reference()
         self._update_start_enabled()
 
     def _on_progress(self, progress: float, ts: float, eta: float) -> None:
