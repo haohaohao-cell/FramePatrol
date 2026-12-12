@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS events (
   video_id INTEGER REFERENCES videos(id) ON DELETE CASCADE,
   rule_id INTEGER REFERENCES rules(id),
   start_ts REAL, end_ts REAL, duration REAL,
-  severity TEXT, conf_avg REAL,
+  severity TEXT, conf_avg REAL, object_name TEXT,
   status TEXT DEFAULT 'pending');
 
 CREATE TABLE IF NOT EXISTS evidence (
@@ -143,7 +143,10 @@ class Database:
         assert self.conn is not None
         try:
             self.conn.executescript(SCHEMA)
-            self.conn.commit()
+            with self.transaction():
+                self.conn.execute("BEGIN IMMEDIATE")
+                if "object_name" not in {row["name"] for row in self.conn.execute("PRAGMA table_info(events)")}:
+                    self.conn.execute("ALTER TABLE events ADD COLUMN object_name TEXT")
         except sqlite3.Error as exc:
             raise StorageError(f"建表失败: {exc}") from exc
 
@@ -258,18 +261,20 @@ class Database:
         conf_avg: float | None,
         *,
         status: str = "pending",
+        object_name: str | None = None,
     ) -> int:
         assert self.conn is not None
         cur = self.conn.execute(
             """INSERT INTO events
-               (video_id, rule_id, start_ts, end_ts, duration, severity, conf_avg, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (video_id, rule_id, start_ts, end_ts, duration, severity, conf_avg, status),
+               (video_id, rule_id, start_ts, end_ts, duration, severity, conf_avg, status, object_name)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (video_id, rule_id, start_ts, end_ts, duration, severity, conf_avg, status, object_name),
         )
         return int(cur.lastrowid)
 
     def update_event(self, event_id: int, **fields: Any) -> None:
-        allowed = {"rule_id", "start_ts", "end_ts", "duration", "severity", "conf_avg", "status"}
+        allowed = {"rule_id", "start_ts", "end_ts", "duration", "severity", "conf_avg", "status",
+                   "object_name"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"不支持更新 events 字段: {sorted(unknown)}")
@@ -320,6 +325,7 @@ class Database:
         bbox: tuple[float, float, float, float] | None,
         conf: float,
         stage: str = "first",
+        object_name: str | None = None,
     ) -> tuple[int, int]:
         """事件 + 证据同事务写入，避免只留事件没有证据。"""
         with self.transaction():
@@ -331,6 +337,7 @@ class Database:
                 duration,
                 severity,
                 conf_avg,
+                object_name=object_name,
             )
             evidence_id = self.insert_evidence(
                 event_id,
@@ -664,6 +671,7 @@ class Database:
                 source_conn.backup(self.conn)
             finally:
                 source_conn.close()
+            self.init_schema()
         except sqlite3.Error as exc:
             raise StorageError(f"恢复失败: {exc}") from exc
 

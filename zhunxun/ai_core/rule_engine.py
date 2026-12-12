@@ -12,13 +12,13 @@
 * 同一规则两次事件开始时间之间必须间隔 ``cooldown_s``，防止同一个人
   在门口来回走动刷屏。
 
-这里不做多目标跟踪：首版按「规则区域是否持续有人/物」判定，后续可用
-ByteTrack 或简单 IoU 跟踪替换，本模块接口不变。
+人员滞留和背景差分发现的物体按位置关联，分别累计持续时间。
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -76,6 +76,7 @@ class EventDraft:
     evidence_frame_no: int
     evidence_ts: float
     sample_count: int
+    object_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,7 @@ class EventUpdate:
     conf_avg: float
     peak_conf: float
     sample_count: int
+    object_name: str | None = None
 
 
 @dataclass
@@ -122,6 +124,10 @@ class _Run:
     best_frame: int
     best_ts: float
     emitted: bool = False
+    track_id: int = 0
+    last_box: tuple[float, float, float, float] | None = None
+    anchor: tuple[float, float] | None = None
+    object_name: str | None = None
 
     @property
     def duration(self) -> float:
@@ -134,9 +140,12 @@ class _Run:
     def update(self, det: Detection, ts: float, frame_no: int) -> None:
         self.last_ts = ts
         self.last_frame = frame_no
+        self.last_box = det.box
+        if self.object_name is None or det.score > self.best_conf:
+            self.object_name = det.class_name
         self.count += 1
         self.conf_sum += det.score
-        if det.score > self.best_conf:
+        if self.count == 1 or det.score >= self.best_conf:
             self.best_conf = det.score
             self.best_box = det.box
             self.best_frame = frame_no
@@ -235,11 +244,15 @@ class RuleEngine:
         self.max_gap_s = float(max_gap_s)
         self._runs: dict[int, _Run] = {}
         self._last_event_end: dict[int, float] = {}
+        self._tracks: dict[int, list[_Run]] = {}
+        self._next_track_id = 0
         self.stats = EngineStats()
 
     def reset(self) -> None:
         self._runs.clear()
         self._last_event_end.clear()
+        self._tracks.clear()
+        self._next_track_id = 0
         self.stats = EngineStats()
 
     # ------------------------------------------------------------------ 主入口
@@ -250,6 +263,7 @@ class RuleEngine:
         *,
         frame_no: int,
         frame_shape: tuple[int, int],
+        occupancy: dict[int, list[Detection]] | None = None,
     ) -> EngineResult:
         """frame_shape = (height, width)，用于把像素框换算成归一化坐标。"""
         height, width = frame_shape
@@ -261,13 +275,25 @@ class RuleEngine:
             if not rule.enabled:
                 continue
 
+            if rule.event_type == "loitering" and 0 in rule.classes:
+                people = [d for d in detections if d.class_id == 0
+                          and d.score >= rule.conf_thr]
+                self._update_tracks(rule, people, ts, frame_no, width, height, result, people=True)
+                model_hits = [d for d in detections if d.class_id != 0]
+            elif occupancy is not None and rule.id in occupancy:
+                self._update_tracks(rule, occupancy[rule.id], ts, frame_no, width, height, result,
+                                    people=False)
+                model_hits = [d for d in detections if d.class_id in {0, 1, 2, 3, 5, 7}]
+            else:
+                model_hits = detections
+
             run = self._runs.get(rule.id)
             if run is not None and ts - run.last_ts > self.max_gap_s:
                 self._close(rule, run, result)
                 self._runs.pop(rule.id, None)
                 run = None
 
-            hit = self._best_hit(rule, detections, width, height)
+            hit = self._best_hit(rule, model_hits, width, height)
             if hit is None:
                 continue
 
@@ -300,6 +326,68 @@ class RuleEngine:
 
         return result
 
+    def _update_tracks(
+        self, rule: Rule, detections: list[Detection], ts: float, frame_no: int,
+        width: int, height: int, result: EngineResult, *, people: bool,
+    ) -> None:
+        active = []
+        for run in self._tracks.get(rule.id, ()):
+            # A confirmed stationary object can survive two missing samples. The
+            # recorded end time still uses the most recent sighting.
+            gap = self.max_gap_s + (2.0 if run.emitted and not people else 0.0)
+            if ts - run.last_ts > gap:
+                self._close(rule, run, result)
+            else:
+                active.append(run)
+
+        # Associate each detection and track at most once, prioritizing shorter distances.
+        costs = []
+        for i, run in enumerate(active):
+            x1, y1, x2, y2 = run.last_box
+            foot = ((x1 + x2) / 2, y2)
+            for j, det in enumerate(detections):
+                distance = math.dist(foot, det.bottom_center)
+                scale = max(y2 - y1, det.height)
+                late = ts - run.last_ts > self.max_gap_s
+                if late and distance > max(12, scale * 0.33):
+                    continue
+                if distance <= max(12, scale * 0.65):
+                    costs.append((distance, i, j))
+        assignments = {}
+        assigned_tracks = set()
+        for _, i, j in sorted(costs):
+            if i not in assigned_tracks and j not in assignments:
+                assignments[j] = active[i]
+                assigned_tracks.add(i)
+
+        remaining = [run for i, run in enumerate(active) if i not in assigned_tracks]
+        for j, det in enumerate(detections):
+            run = assignments.get(j)
+            x, y = det.bottom_center
+            if not point_in_polygon(x / width, y / height, rule.polygon):
+                if run is not None:
+                    self._close(rule, run, result)
+                continue
+            if people:
+                radius = max(10, det.height * 0.28)
+            else:
+                radius = max(10, det.height * (0.70 if run is not None and run.emitted else 0.38))
+            if run is not None and math.dist(run.anchor, det.bottom_center) > radius:
+                self._close(rule, run, result)
+                run = None
+            if run is None:
+                self._next_track_id += 1
+                run = _Run(ts, ts, frame_no, frame_no, 0, 0.0, 0.0, det.box, frame_no, ts,
+                           track_id=self._next_track_id, anchor=det.bottom_center)
+            run.update(det, ts, frame_no)
+            self.stats.hits += 1
+            if not run.emitted and run.duration + 1e-9 >= rule.dwell_s:
+                result.drafts.append(self._make_draft(rule, run))
+                run.emitted = True
+                self.stats.events += 1
+            remaining.append(run)
+        self._tracks[rule.id] = remaining
+
     def flush(self) -> EngineResult:
         """视频结束时收尾所有片段。"""
         result = EngineResult()
@@ -307,7 +395,10 @@ class RuleEngine:
             run = self._runs.get(rule.id)
             if run is not None:
                 self._close(rule, run, result)
+            for track in self._tracks.get(rule.id, ()):
+                self._close(rule, track, result)
         self._runs.clear()
+        self._tracks.clear()
         return result
 
     # ------------------------------------------------------------------ 内部
@@ -333,7 +424,7 @@ class RuleEngine:
 
     def _make_draft(self, rule: Rule, run: _Run) -> EventDraft:
         return EventDraft(
-            token=f"r{rule.id}@{run.start_frame}",
+            token=f"r{rule.id}@{run.start_frame}:{run.track_id}",
             rule=rule,
             start_ts=run.start_ts,
             end_ts=run.last_ts,
@@ -345,6 +436,7 @@ class RuleEngine:
             evidence_frame_no=run.best_frame,
             evidence_ts=run.best_ts,
             sample_count=run.count,
+            object_name=run.object_name,
         )
 
     def _close(self, rule: Rule, run: _Run, result: EngineResult) -> None:
@@ -352,12 +444,13 @@ class RuleEngine:
         if run.emitted:
             result.updates.append(
                 EventUpdate(
-                    token=f"r{rule.id}@{run.start_frame}",
+                    token=f"r{rule.id}@{run.start_frame}:{run.track_id}",
                     end_ts=run.last_ts,
                     duration=run.duration,
                     conf_avg=run.conf_avg,
                     peak_conf=run.best_conf,
                     sample_count=run.count,
+                    object_name=run.object_name,
                 )
             )
         elif run.duration + 1e-9 >= rule.dwell_s:

@@ -44,6 +44,8 @@ COCO_NAMES: tuple[str, ...] = (
 )
 
 # 本项目关心的类别（交接文档 §3）。detector 默认只保留这些类。
+SUITCASE_CLASS_ID = 28
+
 KEEP_CLASSES: dict[int, str] = {
     0: "person",
     1: "bicycle",
@@ -53,7 +55,7 @@ KEEP_CLASSES: dict[int, str] = {
     7: "truck",
     24: "backpack",
     26: "handbag",
-    28: "suitcase",
+    SUITCASE_CLASS_ID: "suitcase",
     56: "chair",
     62: "tv",
 }
@@ -314,7 +316,7 @@ class YoloV8Onnx:
         class_ids = class_ids[mask].astype(np.int32, copy=True)
 
         # cx, cy, w, h -> x1, y1, x2, y2（letterbox 坐标系）
-        cx, cy, bw, bh = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+        cx, cy, bw, bh = boxes.T.copy()
         boxes[:, 0] = cx - bw / 2
         boxes[:, 1] = cy - bh / 2
         boxes[:, 2] = cx + bw / 2

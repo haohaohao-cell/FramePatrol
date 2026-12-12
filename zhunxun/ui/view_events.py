@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..ai_core.detector import KEEP_CLASSES
 from ..exporter import ExportError, default_export_name, export_csv, export_html
 from .common import (
     EVENT_STATUS_COLOR,
@@ -42,6 +43,18 @@ from .common import (
     selected_key,
     set_row,
 )
+from .dialogs import CLASS_TEXT
+
+
+def event_type_label(event) -> str:
+    kind = EVENT_TYPE_TEXT.get(event["event_type"], event["event_type"] or "-")
+    name = event["object_name"]
+    if name == "unknown_object":
+        return "疑似物品占用"
+    if name and name != "person":
+        class_id = next((key for key, value in KEEP_CLASSES.items() if value == name), None)
+        return f"{kind} · {CLASS_TEXT.get(class_id, name)}"
+    return kind
 
 
 class EventListView(QWidget):
@@ -119,9 +132,10 @@ class EventListView(QWidget):
             set_row(self.table, i, [
                 e["id"], f"#{e['video_id']} {Path(e['video_path'] or '').name}",
                 e["site_name"] or "-", e["rule_name"] or "-",
-                EVENT_TYPE_TEXT.get(e["event_type"], e["event_type"] or "-"),
+                event_type_label(e),
                 fmt_ts(e["start_ts"]), fmt_ts(e["end_ts"]), f"{e['duration'] or 0:.1f}s",
-                SEVERITY_TEXT.get(sev, sev), f"{e['conf_avg'] or 0:.2f}",
+                SEVERITY_TEXT.get(sev, sev),
+                "—" if e["object_name"] == "unknown_object" else f"{e['conf_avg'] or 0:.2f}",
                 EVENT_STATUS_TEXT.get(st, st),
             ], colors={8: SEVERITY_COLOR.get(sev, "#2c3e50"),
                        10: EVENT_STATUS_COLOR.get(st, "#2c3e50")}, key=e["id"])
@@ -468,13 +482,14 @@ class EventDetailView(QWidget):
                            f"{e['rule_name'] or '未知规则'}</span>")
         sev = e["severity"] or ""
         self.fields["rule"].setText(e["rule_name"] or "-")
-        self.fields["type"].setText(EVENT_TYPE_TEXT.get(e["event_type"], e["event_type"] or "-"))
+        self.fields["type"].setText(event_type_label(e))
         self.fields["severity"].setText(
             f"<span style='color:{SEVERITY_COLOR.get(sev, '#2c3e50')};font-weight:bold'>"
             f"{SEVERITY_TEXT.get(sev, sev)}</span>")
         self.fields["time"].setText(f"{fmt_ts(e['start_ts'])} → {fmt_ts(e['end_ts'])}")
         self.fields["duration"].setText(fmt_duration(e["duration"]))
-        self.fields["conf"].setText(f"{e['conf_avg'] or 0:.3f}")
+        self.fields["conf"].setText(
+            "—" if e["object_name"] == "unknown_object" else f"{e['conf_avg'] or 0:.3f}")
         self.fields["video"].setText(f"#{e['video_id']} {Path(e['video_path'] or '').name}")
         self.fields["video"].setToolTip(e["video_path"] or "")
         self.fields["site"].setText(e["site_name"] or "未分配")

@@ -115,6 +115,35 @@ def test_low_confidence_hit_does_not_start_event():
     assert engine.stats.hits == 0
 
 
+def test_loitering_times_stationary_people_separately():
+    engine = RuleEngine([_rule(event_type="loitering", dwell_s=3.0)])
+    drafts = []
+    for second in range(5):
+        hits = [_det(x=95), _det(x=145 + second * 15)]
+        if second < 4:
+            hits.append(_det(x=235))
+        result = engine.update(second, hits, frame_no=second, frame_shape=FRAME)
+        drafts.extend(result.drafts)
+    assert [draft.bbox for draft in drafts] == [_det(x=95).box, _det(x=235).box]
+    assert len({draft.token for draft in drafts}) == 2
+
+
+def test_unclassified_occupancy_can_gain_a_class_without_restarting():
+    rule = _rule(classes=[28], dwell_s=2.0)
+    engine = RuleEngine([rule])
+    box = _det().box
+    unknown = Detection(-1, "unknown_object", 0.0, box)
+    suitcase = Detection(28, "suitcase", 0.8, box)
+    for second in range(4):
+        result = engine.update(second, [], frame_no=second, frame_shape=FRAME,
+                               occupancy={rule.id: [unknown if second < 3 else suitcase]})
+        if second == 2:
+            assert result.drafts[0].object_name == "unknown_object"
+    update, = engine.flush().updates
+    assert update.object_name == "suitcase"
+    assert update.duration == 3.0
+
+
 def test_load_rules_demo():
     from pathlib import Path
 

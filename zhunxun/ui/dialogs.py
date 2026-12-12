@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from ..ai_core.detector import KEEP_CLASSES
 from .common import EVENT_TYPE_TEXT, ROLE_TEXT, SEVERITY_TEXT, bgr_to_pixmap, read_first_frame
-from .roi_canvas import RoiCanvas
+from .roi_canvas import RoiCanvas, has_area
 
 CLASS_TEXT = {
     0: "人", 1: "自行车", 2: "汽车", 3: "摩托/电动车", 5: "公交车", 7: "卡车",
@@ -40,7 +40,7 @@ class RuleDialog(QDialog):
     def __init__(self, parent=None, *, rule: dict[str, Any] | None = None,
                  background: QPixmap | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("编辑规则" if rule else "新增规则")
+        self.setWindowTitle("编辑区域规则" if rule else "新建区域规则")
         self.resize(1100, 680)
         rule = rule or {
             "name": "", "event_type": "passage_blocked", "classes": [0],
@@ -57,7 +57,12 @@ class RuleDialog(QDialog):
         self.canvas.set_polygon(rule.get("polygon") or [])
         left.addWidget(self.canvas, 1)
         tools = QHBoxLayout()
-        bg_btn = QPushButton("选择参考帧（视频/图片）")
+        draw_mode = QComboBox()
+        draw_mode.addItems(["逐点绘制", "自由描边"])
+        draw_mode.currentIndexChanged.connect(lambda index: self.canvas.set_freehand(index == 1))
+        tools.addWidget(draw_mode)
+        bg_btn = QPushButton("选择参考帧")
+        bg_btn.setToolTip("选择视频或图片作为绘制背景")
         bg_btn.setProperty("kind", "ghost")
         bg_btn.clicked.connect(self._choose_background)
         clear_btn = QPushButton("清空区域")
@@ -82,7 +87,7 @@ class RuleDialog(QDialog):
         self.type_combo = QComboBox()
         self.type_combo.setEditable(True)
         for key, text in EVENT_TYPE_TEXT.items():
-            self.type_combo.addItem(f"{text}（{key}）", key)
+            self.type_combo.addItem(text, key)
         idx = self.type_combo.findData(rule["event_type"])
         if idx >= 0:
             self.type_combo.setCurrentIndex(idx)
@@ -95,10 +100,10 @@ class RuleDialog(QDialog):
         for key, text in SEVERITY_TEXT.items():
             self.sev_combo.addItem(text, key)
         self.sev_combo.setCurrentIndex(max(0, self.sev_combo.findData(rule["severity"])))
-        self.enabled_check = QCheckBox("启用")
+        self.enabled_check = QCheckBox("默认勾选")
         self.enabled_check.setChecked(bool(rule.get("enabled", True)))
-        form.addRow("规则名称", self.name_edit)
-        form.addRow("事件类型", self.type_combo)
+        form.addRow("区域名称", self.name_edit)
+        form.addRow("区域类型", self.type_combo)
         form.addRow("持续时长 dwell", self.dwell_spin)
         form.addRow("置信度阈值", self.conf_spin)
         form.addRow("冷却时间", self.cool_spin)
@@ -159,10 +164,13 @@ class RuleDialog(QDialog):
 
     def _accept(self) -> None:
         if not self.name_edit.text().strip():
-            QMessageBox.warning(self, "缺少名称", "请填写规则名称。")
+            QMessageBox.warning(self, "缺少名称", "请填写区域名称。")
             return
-        if len(self.canvas.points) < 3:
-            QMessageBox.warning(self, "区域不完整", "请在画面上至少点 3 个点围成区域。")
+        if not self.type_combo.currentText().strip():
+            QMessageBox.warning(self, "缺少类型", "请选择或填写区域类型。")
+            return
+        if not has_area(self.canvas.polygon()):
+            QMessageBox.warning(self, "区域不完整", "请在画面上圈出有面积的区域。")
             return
         if not any(cb.isChecked() for cb in self.class_checks.values()):
             QMessageBox.warning(self, "缺少类别", "请至少勾选一个检测类别。")

@@ -9,6 +9,8 @@ from pathlib import Path
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
@@ -87,6 +89,8 @@ class StatisticsView(QWidget):
 
 # ===================================================================== 规则
 class RulesView(QWidget):
+    rules_changed = Signal()
+
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
@@ -169,26 +173,28 @@ class RulesView(QWidget):
                               user_id=self.ctx.session.user_id, target=f"rule:{rid}",
                               detail=json.dumps(value, ensure_ascii=False))
         self.refresh()
+        self.rules_changed.emit()
         return True
 
     def add_rule(self) -> None:
-        if not self.ctx.is_admin:
-            return
-        dialog = RuleDialog(self, background=self._background())
-        while dialog.exec():
-            if self._save(dialog, None):
-                break
+        if self.ctx.is_admin:
+            self.open_rule_editor(None, self._background())
 
     def edit_rule(self) -> None:
+        rid = selected_key(self.table)
+        if self.ctx.is_admin and rid is not None:
+            self.open_rule_editor(int(rid), self._background())
+
+    def open_rule_editor(self, rule_id: int | None, background: QPixmap | None) -> None:
         if not self.ctx.is_admin:
             return
-        rid = selected_key(self.table)
-        row = self.ctx.db.get_rule(int(rid)) if rid is not None else None
-        if row is None:
+        row = self.ctx.db.get_rule(rule_id) if rule_id is not None else None
+        if rule_id is not None and row is None:
             return
-        dialog = RuleDialog(self, rule=self._rule_dict(row), background=self._background())
+        rule = self._rule_dict(row) if row is not None else None
+        dialog = RuleDialog(self.window(), rule=rule, background=background)
         while dialog.exec():
-            if self._save(dialog, int(rid)):
+            if self._save(dialog, rule_id):
                 break
 
     def delete_rule(self) -> None:
@@ -203,6 +209,7 @@ class RulesView(QWidget):
         self.ctx.db.add_audit("rule_delete", user_id=self.ctx.session.user_id,
                               target=f"rule:{rid}")
         self.refresh()
+        self.rules_changed.emit()
 
     def import_json(self) -> None:
         from ..ai_core.rule_engine import RuleError, load_rules
@@ -220,6 +227,7 @@ class RulesView(QWidget):
         self.ctx.db.add_audit("rule_import", user_id=self.ctx.session.user_id, target=path,
                               detail=f"{len(ids)} 条")
         self.refresh()
+        self.rules_changed.emit()
         QMessageBox.information(self, "导入完成", f"已导入/更新 {len(ids)} 条规则。")
 
     def export_json(self) -> None:

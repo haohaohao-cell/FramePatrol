@@ -3,6 +3,7 @@ import pytest
 
 from zhunxun.ai_core.detector import (
     COCO_NAMES,
+    SUITCASE_CLASS_ID,
     Detection,
     YoloV8Onnx,
     letterbox,
@@ -48,6 +49,18 @@ def test_detection_geometry():
     assert det.width == 20 and det.height == 40
     clipped = det.clipped(25, 50)
     assert clipped.box == (10, 20, 24, 49)
+
+
+def test_decode_preserves_both_halves_of_a_box():
+    detector = YoloV8Onnx.__new__(YoloV8Onnx)
+    output = np.zeros((1, 84, 100), dtype=np.float32)
+    output[0, :4, 0] = (200, 300, 40, 80)
+    output[0, 4 + SUITCASE_CLASS_ID, 0] = 0.9
+
+    detections = detector.decode(output, 1.0, (0, 0), original_shape=(640, 640),
+                                 conf_thr=0.45, iou_thr=0.45)
+
+    assert [hit.box for hit in detections] == [(180, 260, 220, 340)]
 
 
 def test_model_detects_person(model_path, sample_frame):

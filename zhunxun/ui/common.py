@@ -64,7 +64,7 @@ VIDEO_STATUS_TEXT = {
     "cancelled": "已取消",
 }
 ROLE_TEXT = {"admin": "管理员", "operator": "值班员"}
-EVENT_TYPE_TEXT = {"passage_blocked": "通道占用", "loitering": "人员滞留"}
+EVENT_TYPE_TEXT = {"passage_blocked": "消防通道占用", "loitering": "人员滞留"}
 
 
 def fmt_ts(seconds: float | None) -> str:
