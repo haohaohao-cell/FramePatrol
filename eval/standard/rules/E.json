@@ -1,0 +1,36 @@
+[
+  {
+    "name": "E-门前平台和立柱",
+    "event_type": "passage_blocked",
+    "classes": [
+      0,
+      24,
+      26,
+      28,
+      56
+    ],
+    "polygon": [
+      [
+        0.26,
+        0.58
+      ],
+      [
+        0.65,
+        0.58
+      ],
+      [
+        0.88,
+        1.0
+      ],
+      [
+        0.1,
+        1.0
+      ]
+    ],
+    "dwell_s": 8,
+    "conf_thr": 0.45,
+    "cooldown_s": 30,
+    "severity": "high",
+    "enabled": true
+  }
+]

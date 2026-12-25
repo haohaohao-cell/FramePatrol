@@ -1,0 +1,7 @@
+﻿"video","event_id","event_type","start_s","end_s","object","distance","critical","note"
+"4238f53c868d30ca4dddb7857a0c987a.mp4","1","passage_blocked","133","140.5","person","near","1","近处站立 7.5 秒，不足 8 秒，不该报警"
+"4238f53c868d30ca4dddb7857a0c987a.mp4","2","passage_blocked","186","192.5","person","near","1","近处站立 6.5 秒，不该报警"
+"IMG_0193.MOV","1","passage_blocked","112.5","118.5","person","mid","1","剧本 6 秒临界样本，实测 6 秒，不该报警"
+"faa1c25583654366e0dd2b9546cab71e.mp4","1","passage_blocked","213.5","220.75","person","","1","平台近景抱臂短停，脚部部分出画，按躯干停稳至明显离开估计；不计入正例。（模型初标）"
+"faa1c25583654366e0dd2b9546cab71e.mp4","2","passage_blocked","414.25","421.5","person","","1","R1：原地转向与小幅换脚，迈步离开前约 7.25 秒，按短停。"
+"c93e40b26bf3cee41c4473eb53a08cbb.mp4","1","passage_blocked","261.8","268.8","person","","1","1 人：前景中间，原地转身、小幅换脚，随后向右走开。"

@@ -27,6 +27,16 @@ from .detector import Detection
 
 @dataclass(frozen=True)
 class RecheckParams:
+    """两阶段复核参数。
+
+    Attributes:
+        conf_low: 灰区下限，低于它的目标直接丢弃，不复核。
+        conf_high: 灰区上限（也是“可信”线），高于它的目标不需要复核。
+        expand: 裁剪时把检测框向外扩大的倍数，保留一些上下文。
+        min_crop: 裁剪区域的最小边长（像素），太小的框放大后会糊。
+        max_per_frame: 每帧最多复核几个目标，控制额外耗时。
+        iou_match: 复核结果与原框的 IoU 至少这么大才算同一个目标。
+    """
     conf_low: float = 0.25
     conf_high: float = 0.45
     expand: float = 1.6
@@ -43,6 +53,7 @@ class RecheckParams:
 
 @dataclass
 class RecheckStats:
+    """复核统计：复核次数、分数提高次数、升为可信（≥ conf_high）次数和累计耗时。"""
     total: int = 0       # 复核次数
     improved: int = 0    # 复核后升到 conf_high 以上
     raised: int = 0      # 分数有提高（含未过线）
@@ -50,10 +61,16 @@ class RecheckStats:
 
     @property
     def improve_rate(self) -> float:
+        """改判率：复核后升为可信的比例，没复核过时为 0。"""
         return self.improved / self.total if self.total else 0.0
 
 
 def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    """计算两个框的交并比（IoU），框格式为 (x1, y1, x2, y2)。
+
+    Returns:
+        0~1 之间的数，越大重合越多；两个框都没有面积时返回 0。
+    """
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
@@ -83,9 +100,23 @@ class Rechecker:
         self.stats = RecheckStats()
 
     def reset(self) -> None:
+        """清零统计，处理新视频前调用。"""
         self.stats = RecheckStats()
 
     def refine(self, frame: np.ndarray, detections: list[Detection]) -> list[Detection]:
+        """对“灰区”目标做第二次识别，分数只升不降。
+
+        首轮置信度落在 [conf_low, conf_high) 的目标往往是远处的小人或被遮挡的物体。
+        把它所在区域外扩 ``expand`` 倍裁出来，放大到模型输入尺寸再推理一次：
+        目标在裁剪图里变大了，模型更容易认准。取两次中较高的分数。
+
+        Args:
+            frame: 当前 BGR 帧。
+            detections: 首轮检测结果。
+
+        Returns:
+            新的检测列表（原列表不修改）；只有灰区目标的分数可能被提高。
+        """
         p = self.params
         gray = [i for i, d in enumerate(detections) if p.conf_low <= d.score < p.conf_high]
         if not gray:

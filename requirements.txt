@@ -1,5 +1,5 @@
-# 运行期依赖（M1 最小链路）
-# 本机验证版本：Python 3.14.0 / opencv-python 5.0.0 / onnxruntime 1.27.0 / numpy 2.4.6
+# 运行期依赖
+# 结项验证：Python 3.13.9 / OpenCV 5.1.0 / onnxruntime 1.32.0 / numpy 2.5.5
 opencv-python>=4.9
 onnxruntime>=1.17
 numpy>=1.26

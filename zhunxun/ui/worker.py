@@ -6,6 +6,7 @@ SQLite 连接不能跨线程共用，所以线程内自己打开一个连接（W
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from typing import Any
 
@@ -33,22 +34,48 @@ class VideoProcessWorker(QThread):
         video_path: str,
         video_id: int,
         max_gap_s: float = 2.5,
+        empty_reference: str | None = None,
+        use_first_frame_reference: bool = False,
+        tile_scan: bool = False,
         parent=None,
     ) -> None:
+        """准备一次后台分析任务。
+
+        Args:
+            db_path: 数据库路径；线程内自己打开连接。
+            config: 当前配置。
+            rules: 本次勾选的规则（字典形式，含 ``db_id``）。
+            video_path: 视频文件路径。
+            video_id: 已插入 videos 表的记录 ID。
+            max_gap_s: 目标离开判定间隔（秒）。
+            empty_reference: 空场图片（base64 编码的 JPEG），None 表示未指定。
+            use_first_frame_reference: 未指定空场图片时，是否用视频首帧当空场。
+            tile_scan: 是否切块扫描小箱子（慢，见 ``VideoPipeline``）。
+            parent: Qt 父对象。
+        """
         super().__init__(parent)
+        self.tile_scan = tile_scan
         self.db_path = str(db_path)
         self.config = config
         self.rules = rules
         self.video_path = video_path
         self.video_id = video_id
         self.max_gap_s = max_gap_s
+        self.empty_reference = empty_reference
+        self.use_first_frame_reference = use_first_frame_reference
         self._stop = False
         self._started_at = 0.0
 
     def stop(self) -> None:
+        """请求取消；流水线在处理下一帧前检查该标志并安全退出。"""
         self._stop = True
 
     def run(self) -> None:  # noqa: D401 - QThread 入口
+        """线程入口：加载模型、打开独立的数据库连接、运行流水线，并通过信号回报结果。
+
+        SQLite 连接不能跨线程共用，所以这里自己打开一个。成功发 ``succeeded``，
+        取消发 ``cancelled``，出错发 ``failed``（同时写日志），界面线程据此更新状态。
+        """
         import time
 
         from ..ai_core.detector import YoloV8Onnx
@@ -61,6 +88,17 @@ class VideoProcessWorker(QThread):
         self._started_at = time.perf_counter()
         db = None
         try:
+            # 先打开工作线程独立连接，空场解码或模型加载失败时也能回填失败状态。
+            db = Database(self.db_path)
+            reference = None
+            if self.empty_reference:
+                import cv2
+                import numpy as np
+
+                data = np.frombuffer(base64.b64decode(self.empty_reference, validate=True), np.uint8)
+                reference = cv2.imdecode(data, cv2.IMREAD_COLOR)
+                if reference is None:
+                    raise ValueError("空场参考图片无法读取")
             rules = parse_rules(self.rules)
             cfg_model = self.config["model"]
             cfg_sampler = self.config["sampler"]
@@ -72,7 +110,6 @@ class VideoProcessWorker(QThread):
                 providers=cfg_model["providers"],
                 threads=int(cfg_model["threads"]),
             )
-            db = Database(self.db_path)
             rechecker = None
             cfg_re = self.config.get("recheck", {})
             if cfg_re.get("enable", True):
@@ -103,11 +140,15 @@ class VideoProcessWorker(QThread):
                 max_gap_s=self.max_gap_s,
                 progress_cb=on_progress,
                 rechecker=rechecker,
+                tile_scan=self.tile_scan,
             )
             stats = pipeline.run(
                 self.video_path,
                 video_id=self.video_id,
                 should_stop=lambda: self._stop,
+                saved_rule_ids={rule["name"]: rule["db_id"] for rule in self.rules},
+                empty_reference=reference,
+                use_first_frame_reference=self.use_first_frame_reference,
             )
             self.succeeded.emit(stats.as_dict())
         except PipelineCancelled:

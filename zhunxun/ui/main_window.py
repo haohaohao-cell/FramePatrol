@@ -27,10 +27,17 @@ from .views import (
     StatisticsView,
     UsersView,
     VideoListView,
+    AuditLogView,
 )
 
 
 class MainWindow(QMainWindow):
+    """主窗口：左侧导航 + 右侧页面区。
+
+    值班员看到 6 个页面（导入分析、视频任务、事件列表、事件详情、统计报表、规则配置），
+    管理员另有“用户管理”“日志查询”。页面之间通过 Qt 信号联动，例如分析完成后自动跳到
+    该视频的事件列表、在导入页点“编辑区域”打开规则编辑器。
+    """
     logout_requested = Signal()
 
     def __init__(self, ctx: AppContext) -> None:
@@ -89,6 +96,7 @@ class MainWindow(QMainWindow):
         self.stats = StatisticsView(ctx)
         self.rules = RulesView(ctx)
         self.users = UsersView(ctx) if ctx.is_admin else None
+        self.audit = AuditLogView(ctx) if ctx.is_admin else None
 
         self._pages: list[tuple[str, QWidget]] = [
             ("导入分析", self.importer),
@@ -99,7 +107,9 @@ class MainWindow(QMainWindow):
             ("规则配置", self.rules),
         ]
         if self.users is not None:
-            self._pages.append(("用户与日志", self.users))
+            self._pages.append(("用户管理", self.users))
+        if self.audit is not None:
+            self._pages.append(("日志查询", self.audit))
         for text, page in self._pages:
             self.nav.addItem(QListWidgetItem(text))
             self.stack.addWidget(page)
@@ -107,9 +117,16 @@ class MainWindow(QMainWindow):
 
         # ---------------- 联动
         self.tasks.open_events.connect(self._show_video_events)
+        self.tasks.video_deleted.connect(self._on_video_deleted)
+        self.importer.busy_changed.connect(self.tasks.delete_btn.setDisabled)
+        if self.users is not None:
+            self.importer.busy_changed.connect(self.users.restore_btn.setDisabled)
+            self.users.restored.connect(self._logout)
         self.events.open_event.connect(self._show_event)
         self.detail.back_requested.connect(lambda: self.goto(self.events))
         self.detail.status_changed.connect(lambda _eid: self.events.refresh())
+        self.importer.edit_region_requested.connect(self.rules.open_rule_editor)
+        self.rules.rules_changed.connect(self.importer.refresh)
         self.importer.processing_finished.connect(self._on_processed)
         self.importer.busy_changed.connect(
             lambda busy: self.statusBar().showMessage("后台分析中…" if busy else "就绪"))
@@ -120,6 +137,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ 导航
     def goto(self, page: QWidget) -> None:
+        """切换到指定页面（同时同步左侧导航的选中项）。"""
         for i, (_, p) in enumerate(self._pages):
             if p is page:
                 self.nav.setCurrentRow(i)
@@ -141,12 +159,26 @@ class MainWindow(QMainWindow):
         self.detail.load(event_id, siblings)
         self.goto(self.detail)
 
-    def _on_processed(self, video_id: int) -> None:
-        self.tasks.refresh()
+    def _on_video_deleted(self, video_id: int) -> None:
+        if self.detail.event_id is not None and self.ctx.db.get_event(self.detail.event_id) is None:
+            self.detail.clear_event()
         self.events.refresh()
         self.stats.refresh()
-        n = len(self.ctx.db.list_events(video_id))
-        self.statusBar().showMessage(f"视频 #{video_id} 分析结束，共 {n} 条事件", 10000)
+        self.statusBar().showMessage(f'视频 #{video_id} 的任务记录已移除', 5000)
+
+    def _on_processed(self, video_id: int) -> None:
+        self.tasks.refresh()
+        self.stats.refresh()
+        row = self.ctx.db.get_video(video_id)
+        if row is None or row['status'] != 'done':
+            self.events.refresh()
+            state = '已取消' if row is not None and row['status'] == 'cancelled' else '未完成'
+            self.statusBar().showMessage(f'视频 #{video_id} {state}，请查看任务状态', 10000)
+            return
+        self.detail.clear_event()
+        self._show_video_events(video_id)
+        n = self.events.table.rowCount()
+        self.statusBar().showMessage(f'视频 #{video_id} 分析完成，共 {n} 条事件', 10000)
 
     # ------------------------------------------------------------ 账号
     def _change_password(self) -> None:
@@ -154,7 +186,7 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             try:
                 self.ctx.auth.change_password(self.ctx.session.user_id, dialog.old.text(),
-                                              dialog.new.text())
+                                              dialog.new.text(), token=self.ctx.token)
                 QMessageBox.information(self, "成功", "密码已修改。")
             except Exception as exc:
                 QMessageBox.critical(self, "修改失败", str(exc))
@@ -178,6 +210,7 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        """关闭窗口前：若后台分析仍在运行，先询问是否中止，避免数据库里留下“处理中”的视频。"""
         if not self._logging_out and not self._confirm_stop_worker():
             event.ignore()
             return

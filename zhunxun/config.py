@@ -13,11 +13,13 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent
+DATA_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else PACKAGE_ROOT
 DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "resources" / "config.json"
 
 DEFAULTS: dict[str, Any] = {
@@ -46,6 +48,14 @@ DEFAULTS: dict[str, Any] = {
         "conf_high": 0.45,
         "expand": 1.6,
         "enable": True,
+    },
+    # 不比对空场时，把含“行李箱”的规则区域切块再检测，找小箱子；很慢，默认关。
+    "occupancy": {
+        "tile_scan": False,
+    },
+    # 登录页是否允许自助注册（只能注册值班员）。
+    "auth": {
+        "allow_register": True,
     },
     "export": {
         "out_dir": "data/exports",
@@ -82,16 +92,18 @@ def resolve_path(value: str | os.PathLike[str], base: Path | None = None) -> Pat
 
 def data_dir(config: dict[str, Any]) -> Path:
     """返回并创建运行期数据目录。"""
-    path = resolve_path(config["app"]["data_dir"])
+    path = resolve_path(config["app"]["data_dir"], DATA_ROOT)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def model_path(config: dict[str, Any]) -> Path:
+    """返回配置中模型文件的绝对路径（相对路径按程序目录解析）。"""
     return resolve_path(config["model"]["path"])
 
 
 def log_level(config: dict[str, Any]) -> str:
+    """返回日志级别（大写），未配置时为 INFO。"""
     return str(config["app"].get("log_level", "INFO")).upper()
 
 
@@ -117,11 +129,11 @@ def load_config(
         return config
 
     try:
-        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+        raw = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
         if not isinstance(raw, dict):
             raise ConfigError("config.json 顶层必须是对象")
         config = deep_merge(DEFAULTS, raw)
-    except (OSError, json.JSONDecodeError, ConfigError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ConfigError) as exc:
         if not fallback_on_error:
             raise ConfigError(f"配置文件无法读取：{cfg_path}：{exc}") from exc
         # 回退默认值；调用方可通过日志看到本条 message。
@@ -148,6 +160,10 @@ def validate_config(config: dict[str, Any]) -> list[str]:
             errors.append(f"{section}.{key} 类型应为 {types}，实际为 {type(value).__name__}")
             return None
         return value
+
+    model_file = need("model", "path", (str,))
+    if model_file is not None and not model_file.strip():
+        errors.append("model.path 不能为空")
 
     threads = need("model", "threads", (int,))
     if threads is not None and not 1 <= threads <= 128:
@@ -191,6 +207,17 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     info_floor = need("sampler", "info_floor", (int, float))
     if info_floor is not None and not 0.0 <= float(info_floor) < 1.0:
         errors.append("sampler.info_floor 必须在 [0, 1) 内")
+
+    need("recheck", "enable", (bool,))
+    low = need("recheck", "conf_low", (int, float))
+    high = need("recheck", "conf_high", (int, float))
+    if low is not None and high is not None and not 0 < low < high < 1:
+        errors.append("recheck 的置信度区间应满足 0 < conf_low < conf_high < 1")
+    expand = need("recheck", "expand", (int, float))
+    if expand is not None and not 1 <= expand < float("inf"):
+        errors.append("recheck.expand 应为不小于 1 的有限数值")
+    need("occupancy", "tile_scan", (bool,))
+    need("auth", "allow_register", (bool,))
 
     data_dir_value = need("app", "data_dir", (str,))
     if data_dir_value is not None and not data_dir_value.strip():

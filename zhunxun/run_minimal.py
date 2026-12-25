@@ -31,6 +31,7 @@ from .storage import Database, StorageError
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """定义命令行参数（视频、规则、数据库路径、线程数、是否复核等）。"""
     parser = argparse.ArgumentParser(
         prog="python -m zhunxun.run_minimal",
         description="帧巡最小链路：解码 → 自适应采样 → YOLOv8n 推理 → ROI 判定 → 事件入库",
@@ -50,6 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-evidence", action="store_true", help="不写证据帧")
     parser.add_argument("--no-recheck", action="store_true", help="关闭两阶段复核")
+    parser.add_argument(
+        "--tile-scan", action="store_true",
+        help="把含行李箱的规则区域切块再检测，找小箱子（很慢；默认按 config.occupancy.tile_scan）",
+    )
     parser.add_argument("--json-out", help="运行摘要 JSON 路径")
     parser.add_argument("--quiet", action="store_true", help="不打印进度条")
     return parser
@@ -163,6 +168,11 @@ def _write_json(path: Path, stats: RunStats, db: Database) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """命令行分析一段视频并打印统计与事件列表，不需要图形界面，适合批量处理和调试。
+
+    Returns:
+        退出码：0 成功；2 配置、规则、视频或数据库出错；130 用户按 Ctrl+C 取消。
+    """
     args = build_parser().parse_args(argv)
 
     try:
@@ -227,6 +237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     conf_low=float(config["recheck"]["conf_low"]),
                     conf_high=float(config["recheck"]["conf_high"]),
                     expand=float(config["recheck"]["expand"]))),
+                tile_scan=args.tile_scan or bool(config["occupancy"]["tile_scan"]),
             )
             stats = pipeline.run(args.video, max_seconds=args.max_seconds)
             if not args.quiet:

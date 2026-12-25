@@ -1,0 +1,36 @@
+[
+  {
+    "name": "楼梯平台 B-通道占用",
+    "event_type": "passage_blocked",
+    "classes": [
+      0,
+      24,
+      26,
+      28,
+      56
+    ],
+    "polygon": [
+      [
+        0.44,
+        0.425
+      ],
+      [
+        0.735,
+        0.445
+      ],
+      [
+        0.79,
+        0.625
+      ],
+      [
+        0.435,
+        0.592
+      ]
+    ],
+    "dwell_s": 8,
+    "conf_thr": 0.45,
+    "cooldown_s": 30,
+    "severity": "high",
+    "enabled": true
+  }
+]

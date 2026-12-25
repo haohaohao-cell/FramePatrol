@@ -39,12 +39,15 @@ class AppContext:
     session: Session
     data_dir: Path
     resources_dir: Path
+    token: str = ""
 
     @property
     def is_admin(self) -> bool:
+        """当前登录用户是否为管理员（只用于界面显示；权限以服务层校验为准）。"""
         return self.session.is_admin()
 
     def resolve_data_path(self, rel: str | None) -> Path | None:
+        """把数据库里存的相对路径（如证据图）转成绝对路径。"""
         if not rel:
             return None
         path = Path(rel)
@@ -64,7 +67,21 @@ VIDEO_STATUS_TEXT = {
     "cancelled": "已取消",
 }
 ROLE_TEXT = {"admin": "管理员", "operator": "值班员"}
-EVENT_TYPE_TEXT = {"passage_blocked": "通道占用", "loitering": "人员滞留"}
+# 审计日志里的操作类型 → 中文名（界面显示与导出用；未列出的原样显示）
+ACTION_TEXT = {
+    "user_login": "登录", "user_logout": "退出登录", "login_failed": "登录失败",
+    "user_register": "自助注册", "user_create": "新增用户", "user_change_password": "修改密码",
+    "user_set_status_active": "启用账号", "user_set_status_disabled": "停用账号",
+    "permission_denied": "越权被拒",
+    "rule_create": "新增规则", "rule_update": "修改规则", "rule_delete": "删除规则",
+    "rule_import": "导入规则",
+    "video_import": "导入视频", "video_processed": "分析完成", "video_delete": "删除视频",
+    "event_review": "人工复核",
+    "export_csv": "导出事件 CSV", "export_html": "生成巡检报告",
+    "export_audit": "导出审计日志", "export_log": "导出运行日志",
+    "db_backup": "备份数据库", "db_restore": "恢复数据库",
+}
+EVENT_TYPE_TEXT = {"passage_blocked": "消防通道占用", "loitering": "人员滞留"}
 
 
 def fmt_ts(seconds: float | None) -> str:
@@ -77,6 +94,7 @@ def fmt_ts(seconds: float | None) -> str:
 
 
 def fmt_duration(seconds: float | None) -> str:
+    """把秒数格式化为“1:05:30”或“05:30”，无效值显示“-”。"""
     if seconds is None or seconds < 0:
         return "-"
     seconds = int(round(seconds))
@@ -91,6 +109,7 @@ def fmt_duration(seconds: float | None) -> str:
 
 # ---------------------------------------------------------------- 表格
 def make_table(headers: Sequence[str], *, stretch_col: int | None = None) -> QTableWidget:
+    """创建统一样式的只读表格：整行选中、隔行变色；``stretch_col`` 指定自动拉伸的列。"""
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(list(headers))
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -121,6 +140,7 @@ def set_row(table: QTableWidget, row: int, values: Sequence[Any], *,
 
 
 def selected_key(table: QTableWidget) -> Any:
+    """取表格当前选中行的主键（set_row 时存在第 0 列），未选中返回 None。"""
     row = table.currentRow()
     if row < 0:
         return None
@@ -130,6 +150,7 @@ def selected_key(table: QTableWidget) -> Any:
 
 # ---------------------------------------------------------------- 图片
 def bgr_to_pixmap(frame: np.ndarray) -> QPixmap:
+    """把 OpenCV 的 BGR 图像转成 Qt 可显示的 QPixmap。"""
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     h, w = rgb.shape[:2]
     image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
@@ -170,6 +191,7 @@ class ImageLabel(QLabel):
         self._placeholder = placeholder
 
     def set_pixmap(self, pixmap: QPixmap | None) -> None:
+        """设置要显示的图片（按控件大小等比缩放），None 显示占位文字。"""
         self._pixmap = pixmap if pixmap and not pixmap.isNull() else None
         if self._pixmap is None:
             self.clear()
@@ -177,9 +199,11 @@ class ImageLabel(QLabel):
         self._rescale()
 
     def set_path(self, path: Path | None) -> None:
+        """从文件加载图片显示；文件不存在时显示占位文字。"""
         self.set_pixmap(QPixmap(str(path)) if path and path.exists() else None)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
+        """控件尺寸变化时重新缩放图片。"""
         super().resizeEvent(event)
         self._rescale()
 
@@ -206,10 +230,12 @@ class StatCard(QFrame):
         layout.addWidget(self.title_label)
 
     def set_value(self, value: Any) -> None:
+        """更新卡片上的数字。"""
         self.value_label.setText(str(value))
 
 
 def page_title(text: str, subtitle: str = "") -> QLabel:
+    """生成页面顶部的大标题 + 灰色副标题。"""
     label = QLabel(f"<span style='font-size:22px;font-weight:bold;color:#2c3e50'>{text}</span>"
                    + (f"<br><span style='color:#7f8c8d'>{subtitle}</span>" if subtitle else ""))
     label.setTextFormat(Qt.RichText)

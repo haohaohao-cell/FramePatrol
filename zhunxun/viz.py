@@ -37,6 +37,7 @@ def _style(ax, title: str) -> None:
 
 
 def draw_by_type(ax, stats: dict[str, Any]) -> None:
+    """在 ax 上画“按规则统计”横向柱状图。"""
     rows = stats.get("by_type") or []
     _style(ax, "按规则统计")
     if not rows:
@@ -50,6 +51,7 @@ def draw_by_type(ax, stats: dict[str, Any]) -> None:
 
 
 def draw_by_severity(ax, stats: dict[str, Any]) -> None:
+    """在 ax 上画“严重等级”环形图。"""
     data = {k: v for k, v in (stats.get("by_severity") or {}).items() if v}
     _style(ax, "严重等级")
     if not data:
@@ -63,6 +65,7 @@ def draw_by_severity(ax, stats: dict[str, Any]) -> None:
 
 
 def draw_review(ax, stats: dict[str, Any]) -> None:
+    """在 ax 上画“复核状态”环形图（待复核 / 已确认 / 误报）。"""
     _style(ax, "复核状态")
     parts = [("待复核", stats.get("pending", 0), "#f39c12"),
              ("已确认", stats.get("confirmed", 0), "#27ae60"),
@@ -78,6 +81,7 @@ def draw_review(ax, stats: dict[str, Any]) -> None:
 
 
 def draw_by_site(ax, stats: dict[str, Any]) -> None:
+    """在 ax 上画“按点位统计”柱状图。"""
     rows = stats.get("by_site") or []
     _style(ax, "按点位统计")
     if not rows:
@@ -106,7 +110,7 @@ def draw_timeline(ax, events: list[dict[str, Any]], duration: float, title: str 
     """单段视频的事件时间轴（甘特条）。"""
     _style(ax, title or "事件时间轴")
     if not events:
-        _empty(ax, "本视频无事件")
+        _empty(ax, "当前范围内无事件")
         return
     names = sorted({e.get("rule_name") or "未知规则" for e in events})
     ypos = {n: i for i, n in enumerate(names)}
@@ -124,18 +128,27 @@ def draw_timeline(ax, events: list[dict[str, Any]], duration: float, title: str 
 
 
 def figure_to_base64(fig: Figure, dpi: int = 110) -> str:
+    """把 matplotlib 图渲染成 PNG 并转成 base64 字符串，供 HTML 内嵌。"""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def dashboard_png_base64(stats: dict[str, Any]) -> str:
+    """生成统计总览（四张图）的 base64 PNG，HTML 报告用。"""
     fig = Figure(figsize=(11, 7))
     draw_dashboard(fig, stats)
     return figure_to_base64(fig)
 
 
 def timeline_png_base64(events: list[dict[str, Any]], duration: float, title: str) -> str:
+    """生成单个视频的事件时间轴（每条规则一行，事件画成色块）的 base64 PNG。
+
+    Args:
+        events: 该视频的事件列表。
+        duration: 视频总时长（秒），作为横轴范围。
+        title: 图标题。
+    """
     rows = max(1, len({e.get("rule_name") for e in events}))
     fig = Figure(figsize=(11, 1.2 + 0.5 * rows))
     draw_timeline(fig.add_subplot(111), events, duration, title)

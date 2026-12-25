@@ -22,6 +22,18 @@ import numpy as np
 
 @dataclass(frozen=True)
 class SamplerParams:
+    """自适应采样参数。
+
+    Attributes:
+        fps_min: 画面几乎不变时的采样帧率（省 CPU）。
+        fps_max: 画面变化剧烈时的采样帧率。
+        diff_thr: 帧差达到这个值时运动分记满分，越小越敏感。
+        blur_thr: 拉普拉斯方差达到这个值时清晰度记满分。
+        scene_thr: 直方图距离达到这个值时场景切换分记满分。
+        force_scene: 场景切换分超过它时立即采样（如开关灯、镜头切换）。
+        info_floor: 信息量低于它时按 fps_min 采样。
+        thumb_size: 计算帧差和直方图用的缩略图尺寸 (宽, 高)。
+    """
     fps_min: float = 1.0
     fps_max: float = 10.0
     diff_thr: float = 0.02
@@ -43,15 +55,22 @@ class SamplerParams:
 
     @property
     def min_interval(self) -> float:
+        """两次采样的最短间隔（秒），即 1 / fps_max。"""
         return 1.0 / self.fps_max
 
     @property
     def max_interval(self) -> float:
+        """两次采样的最长间隔（秒），即 1 / fps_min。"""
         return 1.0 / self.fps_min
 
 
 @dataclass(frozen=True)
 class FrameFeatures:
+    """一帧的信息量特征及据此算出的目标采样帧率。
+
+    信息量 = 0.5 × 运动分 + 0.3 × 清晰度分 × 变化程度 + 0.2 × 场景切换分，范围 0~1；
+    信息量越高，target_fps 越接近 fps_max。
+    """
     diff: float          # 帧差能量（0~1 的灰度平均绝对差）
     blur: float          # 拉普拉斯方差，越大越清晰
     scene: float         # 直方图距离，0~1，越大越像切场景
@@ -62,6 +81,7 @@ class FrameFeatures:
     target_fps: float
 
     def as_dict(self) -> dict[str, float]:
+        """转成字典（数值四舍五入），用于日志和调试输出。"""
         return {
             "diff": round(self.diff, 5),
             "blur": round(self.blur, 2),
@@ -76,6 +96,16 @@ class FrameFeatures:
 
 @dataclass(frozen=True)
 class SampleDecision:
+    """采样器对一帧的决定。
+
+    Attributes:
+        should_sample: 这一帧是否送去检测。
+        ts: 帧时间（秒）。
+        frame_no: 帧序号。
+        features: 这一帧的信息量特征。
+        reason: 原因：first（首帧）/ scene（场景切换）/ interval（到了采样间隔）/
+            seek（时间戳回退）/ skip（跳过）。
+    """
     should_sample: bool
     ts: float
     frame_no: int
@@ -85,6 +115,7 @@ class SampleDecision:
 
 @dataclass
 class SamplerStats:
+    """采样统计：总帧数、采样帧数、信息量与目标帧率累计值、各原因的采样次数。"""
     frames: int = 0
     sampled: int = 0
     info_sum: float = 0.0
@@ -93,14 +124,17 @@ class SamplerStats:
 
     @property
     def sample_ratio(self) -> float:
+        """实际采样帧数占总帧数的比例。"""
         return self.sampled / self.frames if self.frames else 0.0
 
     @property
     def avg_info(self) -> float:
+        """全片平均信息量（0~1）。"""
         return self.info_sum / self.frames if self.frames else 0.0
 
     @property
     def avg_target_fps(self) -> float:
+        """全片平均目标采样帧率。"""
         return self.target_fps_sum / self.frames if self.frames else 0.0
 
 
@@ -116,6 +150,7 @@ class AdaptiveSampler:
         self.stats = SamplerStats()
 
     def reset(self) -> None:
+        """清空上一帧缓存和统计，处理新视频前调用。"""
         self._prev_thumb = None
         self._prev_hist = None
         self._last_sample_ts = float("-inf")
@@ -182,6 +217,23 @@ class AdaptiveSampler:
 
     # ------------------------------------------------------------------ 主入口
     def update(self, ts: float, frame: np.ndarray, *, frame_no: int | None = None) -> SampleDecision:
+        """输入一帧，判断要不要送去检测。
+
+        规则：首帧必采；场景突变（如开关灯）立即采；否则距离上次采样超过
+        ``1 / target_fps`` 才采，target_fps 随画面信息量在 fps_min~fps_max 之间变化。
+        这样静止画面每秒只检测 1 帧，有人走动时最多 10 帧，省下大量推理时间。
+
+        Args:
+            ts: 帧时间（秒）。
+            frame: BGR 帧。
+            frame_no: 帧序号；不传则内部自增。
+
+        Returns:
+            采样决定（含特征和原因）。
+
+        Raises:
+            ValueError: 输入空帧。
+        """
         if frame is None or frame.size == 0:
             raise ValueError("采样器收到空帧")
         self._frame_no += 1
@@ -221,4 +273,5 @@ class AdaptiveSampler:
 
     @property
     def last_sample_ts(self) -> float:
+        """上一次采样的时间（秒），还没采样过时为负无穷。"""
         return self._last_sample_ts

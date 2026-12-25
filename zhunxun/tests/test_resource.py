@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
 from zhunxun.resource import (
@@ -96,3 +93,40 @@ def test_check_config_missing_section(tmp_path):
     
     with pytest.raises(ResourceError, match="配置文件缺少节"):
         check_config(incomplete_cfg)
+
+
+def test_self_check_uses_effective_config(tmp_path, monkeypatch):
+    """部分配置和损坏回退均应使用同一份配置，不能再被二次读取拦截。"""
+    from zhunxun import config, resource
+
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config, "DEFAULT_CONFIG_PATH", path)
+    path.write_text('{"model":{"threads":2}}', encoding="utf-8-sig")
+    cfg = config.load_config()
+    assert cfg["model"]["threads"] == 2
+    path.write_bytes(bytes([255, 0]))
+    assert resource.run_self_check(tmp_path, config=cfg)["status"] == "ok"
+    fallback = config.load_config()
+    assert "_load_error" in fallback
+    assert resource.run_self_check(tmp_path, config=fallback)["status"] == "ok"
+    fallback["model"]["path"] = str(tmp_path / "gone.onnx")
+    with pytest.raises(ResourceError, match="模型文件不存在"):
+        resource.run_self_check(tmp_path, config=fallback)
+
+
+def test_semantic_rule_check(tmp_path):
+    """Windows 带 BOM 文件能加载；坏区域或非对象条目应当提供明确错误。"""
+    import json
+    from zhunxun.ai_core.rule_engine import load_rules
+
+    path = tmp_path / "rules.json"
+    raw = json.loads((get_resource_paths().resources / "rules.json").read_text(encoding="utf-8"))
+    path.write_text(json.dumps(raw), encoding="utf-8-sig")
+    assert len(check_rules(path)) == len(load_rules(path)) == 2
+    raw[0]["polygon"] = [[0.1, 0.2]]
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ResourceError, match="polygon"):
+        check_rules(path)
+    path.write_text("[null]", encoding="utf-8")
+    with pytest.raises(ResourceError, match="对象"):
+        check_rules(path)

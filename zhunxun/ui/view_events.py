@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..ai_core.detector import KEEP_CLASSES
 from ..exporter import ExportError, default_export_name, export_csv, export_html
+from ..storage import StorageError
 from .common import (
     EVENT_STATUS_COLOR,
     EVENT_STATUS_TEXT,
@@ -42,9 +44,23 @@ from .common import (
     selected_key,
     set_row,
 )
+from .dialogs import CLASS_TEXT
+
+
+def event_type_label(event) -> str:
+    """事件类型的显示文字，如“消防通道占用 · 行李箱”；类别未知的物体显示“疑似物品占用”。"""
+    kind = EVENT_TYPE_TEXT.get(event["event_type"], event["event_type"] or "-")
+    name = event["object_name"]
+    if name == "unknown_object":
+        return "疑似物品占用"
+    if name and name != "person":
+        class_id = next((key for key, value in KEEP_CLASSES.items() if value == name), None)
+        return f"{kind} · {CLASS_TEXT.get(class_id, name)}"
+    return kind
 
 
 class EventListView(QWidget):
+    """事件列表页：按视频、复核状态、等级筛选；双击进入详情；导出 CSV、一键生成 HTML 巡检报告。"""
     open_event = Signal(int, list)  # event_id, 当前列表全部 id（详情页上一条/下一条）
 
     def __init__(self, ctx: AppContext) -> None:
@@ -94,6 +110,7 @@ class EventListView(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        """重新加载筛选下拉框和事件列表。"""
         current = self.video_combo.currentData()
         self.video_combo.blockSignals(True)
         self.video_combo.clear()
@@ -105,13 +122,22 @@ class EventListView(QWidget):
         self._reload()
 
     def filter_video(self, video_id: int) -> None:
+        """显式查看任务时先清掉上一任务的状态、等级筛选；普通刷新不清空。"""
+        for combo in (self.status_combo, self.sev_combo):
+            prev = combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(prev)
         self.refresh()
         self.video_combo.setCurrentIndex(max(0, self.video_combo.findData(video_id)))
 
+    def _filters(self) -> dict:
+        """列表和两种导出共享视频、复核状态及等级三个条件。"""
+        return dict(video_id=self.video_combo.currentData(),
+                    status=self.status_combo.currentData(),
+                    severity=self.sev_combo.currentData())
+
     def _reload(self) -> None:
-        rows = self.ctx.db.query_events(video_id=self.video_combo.currentData(),
-                                        status=self.status_combo.currentData(),
-                                        severity=self.sev_combo.currentData())
+        rows = self.ctx.db.query_events(**self._filters())
         self._ids = [int(r["id"]) for r in rows]
         self.table.setRowCount(len(rows))
         for i, e in enumerate(rows):
@@ -119,9 +145,10 @@ class EventListView(QWidget):
             set_row(self.table, i, [
                 e["id"], f"#{e['video_id']} {Path(e['video_path'] or '').name}",
                 e["site_name"] or "-", e["rule_name"] or "-",
-                EVENT_TYPE_TEXT.get(e["event_type"], e["event_type"] or "-"),
+                event_type_label(e),
                 fmt_ts(e["start_ts"]), fmt_ts(e["end_ts"]), f"{e['duration'] or 0:.1f}s",
-                SEVERITY_TEXT.get(sev, sev), f"{e['conf_avg'] or 0:.2f}",
+                SEVERITY_TEXT.get(sev, sev),
+                "—" if e["object_name"] == "unknown_object" else f"{e['conf_avg'] or 0:.2f}",
                 EVENT_STATUS_TEXT.get(st, st),
             ], colors={8: SEVERITY_COLOR.get(sev, "#2c3e50"),
                        10: EVENT_STATUS_COLOR.get(st, "#2c3e50")}, key=e["id"])
@@ -134,22 +161,27 @@ class EventListView(QWidget):
 
     # ------------------------------------------------------------ 导出
     def _export_dir(self) -> str:
-        from ..config import resolve_path
-        out = resolve_path(self.ctx.config["export"]["out_dir"])
-        out.mkdir(parents=True, exist_ok=True)
+        from ..config import DATA_ROOT, resolve_path
+        out = resolve_path(self.ctx.config["export"]["out_dir"], DATA_ROOT)
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # 默认目录不可用时仍允许用户在保存对话框中选择其他位置。
+            return str(Path.home())
         return str(out)
 
     def export_csv(self) -> None:
+        """按当前筛选条件导出事件明细 CSV。"""
         path, _ = QFileDialog.getSaveFileName(
             self, "导出 CSV", os.path.join(self._export_dir(), default_export_name("事件", "csv")),
             "CSV (*.csv)")
         if not path:
             return
-        self._run_export(lambda: export_csv(self.ctx.db, path,
-                                            video_id=self.video_combo.currentData(),
-                                            status=self.status_combo.currentData()), path, "csv")
+        filters = self._filters()
+        self._run_export(lambda: export_csv(self.ctx.db, path, **filters), path, "csv")
 
     def export_html(self) -> None:
+        """按当前筛选条件生成单文件 HTML 巡检报告。"""
         path, _ = QFileDialog.getSaveFileName(
             self, "生成巡检报告",
             os.path.join(self._export_dir(), default_export_name("巡检报告", "html")),
@@ -157,10 +189,10 @@ class EventListView(QWidget):
         if not path:
             return
         title = self.ctx.config["export"].get("report_title", "巡检报告")
+        filters = self._filters()
         self._run_export(lambda: export_html(
             self.ctx.db, self.ctx.data_dir, path, title=title,
-            video_id=self.video_combo.currentData(), operator=self.ctx.session.username),
-            path, "html")
+            operator=self.ctx.session.username, **filters), path, "html")
 
     def _run_export(self, func, path: str, kind: str) -> None:
         from PySide6.QtWidgets import QApplication
@@ -223,6 +255,16 @@ class VideoScrubber(QWidget):
         self.timer.timeout.connect(self._tick)
 
     def load(self, path: str | None, polygon: list[list[float]], segment: tuple[float, float]) -> bool:
+        """打开视频准备回放，并跳到事件开始处。
+
+        Args:
+            path: 视频文件路径。
+            polygon: 规则区域，播放时叠加显示（事件进行中变红）。
+            segment: 事件的 (开始, 结束) 秒数。
+
+        Returns:
+            视频能否打开。
+        """
         self.stop()
         if self.cap is not None:
             self.cap.release()
@@ -247,15 +289,18 @@ class VideoScrubber(QWidget):
         return True
 
     def current_ts(self) -> float:
+        """当前播放位置（秒）。"""
         return self.slider.value() / self.fps
 
     def jump(self, ts: float) -> None:
+        """跳到指定时间（秒）并显示该帧。"""
         if self.cap is None:
             return
         self.slider.setValue(int(max(0.0, ts) * self.fps))
         self._seek(self.slider.value())
 
     def frame_at(self, ts: float) -> np.ndarray | None:
+        """读取指定时间的一帧（用于事件前后关键帧），读不到返回 None。"""
         if self.cap is None:
             return None
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(max(0.0, ts) * self.fps))
@@ -292,6 +337,7 @@ class VideoScrubber(QWidget):
         return frame
 
     def toggle(self) -> None:
+        """播放 / 暂停。"""
         if self.timer.isActive():
             self.stop()
         elif self.cap is not None:
@@ -299,6 +345,7 @@ class VideoScrubber(QWidget):
             self.play_btn.setText("暂停")
 
     def stop(self) -> None:
+        """暂停播放。"""
         self.timer.stop()
         self.play_btn.setText("播放")
 
@@ -316,6 +363,7 @@ class VideoScrubber(QWidget):
         self._show_next(nxt)
 
     def release(self) -> None:
+        """释放视频文件句柄（离开详情页时调用）。"""
         self.stop()
         if self.cap is not None:
             self.cap.release()
@@ -323,6 +371,7 @@ class VideoScrubber(QWidget):
 
 
 class EventDetailView(QWidget):
+    """事件详情页：证据图、事件前后 5 张关键帧、原视频回放、事件信息，以及确认/误报/撤销复核。"""
     status_changed = Signal(int)
     back_requested = Signal()
 
@@ -455,11 +504,39 @@ class EventDetailView(QWidget):
         if idx == 0:
             self.scrubber.stop()
 
+    def clear_event(self) -> None:
+        """撤下失效详情，停止回放，同时禁用复核、跳转和外部打开。"""
+        self.event_id = None
+        self.siblings = []
+        self._video_path = None
+        self.scrubber.release()
+        self.scrubber.image.set_pixmap(None)
+        self.scrubber.slider.setRange(0, 0)
+        self.scrubber.time_label.clear()
+        self._show_tab(0)
+        self._set_enabled(False)
+        self.evidence.set_pixmap(None)
+        self.title.setText('事件详情 · 请从列表重新选择')
+        self.status_badge.clear()
+        for field in self.fields.values():
+            field.setText('-')
+        for image, caption in self.keyframes:
+            image.set_pixmap(None)
+            image.setEnabled(False)
+            caption.clear()
+
     def load(self, event_id: int, siblings: list[int] | None = None) -> None:
+        """显示一条事件。
+
+        Args:
+            event_id: 事件 ID。
+            siblings: 列表页当前的全部事件 ID，用于“上一条 / 下一条”和复核后自动跳到下一条。
+        """
         if siblings is not None:
             self.siblings = siblings
         e = self.ctx.db.get_event_detail(event_id)
         if e is None:
+            self.clear_event()
             return
         self.event_id = event_id
         self._set_enabled(True)
@@ -468,13 +545,14 @@ class EventDetailView(QWidget):
                            f"{e['rule_name'] or '未知规则'}</span>")
         sev = e["severity"] or ""
         self.fields["rule"].setText(e["rule_name"] or "-")
-        self.fields["type"].setText(EVENT_TYPE_TEXT.get(e["event_type"], e["event_type"] or "-"))
+        self.fields["type"].setText(event_type_label(e))
         self.fields["severity"].setText(
             f"<span style='color:{SEVERITY_COLOR.get(sev, '#2c3e50')};font-weight:bold'>"
             f"{SEVERITY_TEXT.get(sev, sev)}</span>")
         self.fields["time"].setText(f"{fmt_ts(e['start_ts'])} → {fmt_ts(e['end_ts'])}")
         self.fields["duration"].setText(fmt_duration(e["duration"]))
-        self.fields["conf"].setText(f"{e['conf_avg'] or 0:.3f}")
+        self.fields["conf"].setText(
+            "—" if e["object_name"] == "unknown_object" else f"{e['conf_avg'] or 0:.3f}")
         self.fields["video"].setText(f"#{e['video_id']} {Path(e['video_path'] or '').name}")
         self.fields["video"].setToolTip(e["video_path"] or "")
         self.fields["site"].setText(e["site_name"] or "未分配")
@@ -499,6 +577,7 @@ class EventDetailView(QWidget):
         points = [start - 2, start, (start + end) / 2, end, end + 2]
         names = ["前 2 秒", "开始", "中段", "结束", "后 2 秒"]
         for (img, cap), ts, name in zip(self.keyframes, points, names):
+            img.setEnabled(ok)
             frame = self.scrubber.frame_at(ts) if ok else None
             img.set_pixmap(bgr_to_pixmap(frame) if frame is not None else None)
             cap.setText(f"{name} {fmt_ts(max(ts, 0))}")
@@ -519,7 +598,13 @@ class EventDetailView(QWidget):
     def _review(self, status: str) -> None:
         if self.event_id is None:
             return
-        self.ctx.db.set_event_status(self.event_id, status, user_id=self.ctx.session.user_id)
+        try:
+            self.ctx.db.set_event_status(self.event_id, status, user_id=self.ctx.session.user_id)
+        except StorageError as exc:
+            self.clear_event()
+            QMessageBox.warning(self, '无法复核', str(exc))
+            self.back_requested.emit()
+            return
         self._update_badge(status)
         self.status_changed.emit(self.event_id)
         # 复核后自动跳到下一条待复核，提高值班效率
@@ -542,5 +627,6 @@ class EventDetailView(QWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(self._video_path))
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        """离开页面时暂停回放。"""
         self.scrubber.stop()
         super().hideEvent(event)

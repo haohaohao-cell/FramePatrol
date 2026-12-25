@@ -27,6 +27,12 @@
     "expand": 1.6,
     "enable": true
   },
+  "occupancy": {
+    "tile_scan": false
+  },
+  "auth": {
+    "allow_register": true
+  },
   "export": {
     "out_dir": "data/exports",
     "report_title": "巡检报告"

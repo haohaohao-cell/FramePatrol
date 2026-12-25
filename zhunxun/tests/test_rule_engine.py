@@ -107,12 +107,70 @@ def test_gap_closes_run_and_cooldown_blocks_new_event():
     assert drafts[0].start_ts == pytest.approx(13.0)
 
 
+@pytest.mark.parametrize('last_seen, reentry, second_start', [(20, 24, 38), (40, 44, 44)])
+def test_region_cooldown_starts_at_trigger_not_close(last_seen, reentry, second_start):
+    """0 秒入场，8 秒首次触发；普通区域规则从 38 秒起允许新片段。"""
+    engine = RuleEngine([_rule(dwell_s=8, cooldown_s=30)], max_gap_s=2.5)
+    starts, ends = [], []
+    for t in range(second_start + 9):
+        hits = [_det()] if t <= last_seen or t >= reentry else []
+        result = engine.update(t, hits, frame_no=t, frame_shape=FRAME)
+        starts.extend((d.start_ts, d.end_ts) for d in result.drafts)
+        ends.extend(u.end_ts for u in result.updates)
+    assert starts == [(0, 8), (second_start, second_start + 8)]
+    assert ends == [last_seen]
+
+
 def test_low_confidence_hit_does_not_start_event():
     engine = RuleEngine([_rule(conf_thr=0.7)])
     for second in range(5):
         engine.update(second, [_det(score=0.5)], frame_no=second, frame_shape=FRAME)
     assert not engine.flush().drafts
     assert engine.stats.hits == 0
+
+
+def test_loitering_times_stationary_people_separately():
+    engine = RuleEngine([_rule(event_type="loitering", dwell_s=3.0)])
+    drafts = []
+    for second in range(5):
+        hits = [_det(x=95), _det(x=145 + second * 15)]
+        if second < 4:
+            hits.append(_det(x=235))
+        result = engine.update(second, hits, frame_no=second, frame_shape=FRAME)
+        drafts.extend(result.drafts)
+    assert [draft.bbox for draft in drafts] == [_det(x=95).box, _det(x=235).box]
+    assert len({draft.token for draft in drafts}) == 2
+
+
+def test_unclassified_occupancy_can_gain_a_class_without_restarting():
+    rule = _rule(classes=[28], dwell_s=2.0)
+    engine = RuleEngine([rule])
+    box = _det().box
+    unknown = Detection(-1, "unknown_object", 0.0, box)
+    suitcase = Detection(28, "suitcase", 0.8, box)
+    for second in range(4):
+        result = engine.update(second, [], frame_no=second, frame_shape=FRAME,
+                               occupancy={rule.id: [unknown if second < 3 else suitcase]})
+        if second == 2:
+            assert result.drafts[0].object_name == "unknown_object"
+    update, = engine.flush().updates
+    assert update.object_name == "suitcase"
+    assert update.duration == 3.0
+
+
+def test_loitering_sixty_seconds_and_reentry():
+    """使用正式 60 秒阈值：不足不报，达标报一次，离开后不累计上次时长。"""
+    engine = RuleEngine([_rule(event_type="loitering", dwell_s=60.0)], max_gap_s=2.5)
+    for second in range(60):
+        result = engine.update(second, [_det()], frame_no=second, frame_shape=FRAME)
+        assert not result.drafts
+    trigger = engine.update(60, [_det()], frame_no=60, frame_shape=FRAME)
+    assert len(trigger.drafts) == 1 and trigger.drafts[0].duration == 60
+    for second in range(61, 67):
+        assert not engine.update(second, [], frame_no=second, frame_shape=FRAME).drafts
+    for second in range(67, 127):
+        assert not engine.update(second, [_det()], frame_no=second, frame_shape=FRAME).drafts
+    assert len(engine.update(127, [_det()], frame_no=127, frame_shape=FRAME).drafts) == 1
 
 
 def test_load_rules_demo():

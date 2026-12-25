@@ -1,0 +1,1239 @@
+{
+  "summary": {
+    "matching": "strict",
+    "false_alarm_share": 0.4603,
+    "videos": 11,
+    "total_minutes": 62.3,
+    "truth_events": 45,
+    "predicted_events": 63,
+    "tp": 34,
+    "fn": 11,
+    "fp": 29,
+    "fp_near_miss": 4,
+    "recall": 0.7556,
+    "precision": 0.5397,
+    "f1": 0.6296,
+    "false_alarms_per_hour": 27.93,
+    "median_start_offset_s": 2.3,
+    "median_alarm_after_s": 8.0
+  },
+  "videos": [
+    {
+      "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+      "duration_s": 310.6,
+      "truths": 3,
+      "predictions": 6,
+      "tp": 2,
+      "fn": 1,
+      "fp": 4,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 13.0,
+            "end": 89.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 7.7,
+            "end": 93.3,
+            "label": "person"
+          },
+          "temporal_iou": 0.8936915887850467,
+          "start_offset_s": -5.3,
+          "alarm_after_s": 2.7
+        },
+        {
+          "truth": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 269.5,
+            "end": 300.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 267.6,
+            "end": 310.4,
+            "label": "person"
+          },
+          "temporal_iou": 0.7126168224299065,
+          "start_offset_s": -1.9,
+          "alarm_after_s": 6.1
+        }
+      ],
+      "missed": [
+        {
+          "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+          "event_type": "passage_blocked",
+          "start": 237.5,
+          "end": 250.0,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 100.9,
+            "end": 139.2,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 141.8,
+            "end": 155.9,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 180.2,
+            "end": 216.6,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "2ad1b338d503b5027ff19308142cd4db.mp4",
+            "event_type": "passage_blocked",
+            "start": 221.2,
+            "end": 252.0,
+            "label": "person"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+      "duration_s": 345.3478260869565,
+      "truths": 7,
+      "predictions": 8,
+      "tp": 6,
+      "fn": 1,
+      "fp": 2,
+      "fp_near_miss": 2,
+      "matches": [
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 21.0,
+            "end": 54.5,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 32.9,
+            "end": 54.6,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.6428571428571429,
+          "start_offset_s": 11.9,
+          "alarm_after_s": 19.9
+        },
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 62.5,
+            "end": 122.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 59.9,
+            "end": 126.0,
+            "label": "person"
+          },
+          "temporal_iou": 0.9077155824508321,
+          "start_offset_s": -2.6,
+          "alarm_after_s": 5.4
+        },
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 152.0,
+            "end": 180.0,
+            "label": "chair"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 158.3,
+            "end": 178.3,
+            "label": "chair"
+          },
+          "temporal_iou": 0.7142857142857143,
+          "start_offset_s": 6.3,
+          "alarm_after_s": 14.3
+        },
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 237.5,
+            "end": 255.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 223.6,
+            "end": 256.0,
+            "label": "person"
+          },
+          "temporal_iou": 0.5401234567901234,
+          "start_offset_s": -13.9,
+          "alarm_after_s": -5.9
+        },
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 261.0,
+            "end": 299.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 262.7,
+            "end": 301.7,
+            "label": "person"
+          },
+          "temporal_iou": 0.9041769041769042,
+          "start_offset_s": 1.7,
+          "alarm_after_s": 9.7
+        },
+        {
+          "truth": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 307.0,
+            "end": 316.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 305.7,
+            "end": 318.6,
+            "label": "person"
+          },
+          "temporal_iou": 0.7364341085271318,
+          "start_offset_s": -1.3,
+          "alarm_after_s": 6.7
+        }
+      ],
+      "missed": [
+        {
+          "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+          "event_type": "passage_blocked",
+          "start": 203.0,
+          "end": 231.0,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 132.1,
+            "end": 142.0,
+            "label": "person"
+          },
+          "near_miss": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 133.0,
+            "end": 140.5,
+            "label": "person"
+          }
+        },
+        {
+          "pred": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 184.6,
+            "end": 193.9,
+            "label": "person"
+          },
+          "near_miss": {
+            "video": "4238f53c868d30ca4dddb7857a0c987a.mp4",
+            "event_type": "passage_blocked",
+            "start": 186.0,
+            "end": 192.5,
+            "label": "person"
+          }
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+      "duration_s": 417.3333333333333,
+      "truths": 5,
+      "predictions": 6,
+      "tp": 2,
+      "fn": 3,
+      "fp": 4,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 46.5,
+            "end": 62.5,
+            "label": "unknown_object"
+          },
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 51.0,
+            "end": 59.9,
+            "label": "unknown_object"
+          },
+          "temporal_iou": 0.55625,
+          "start_offset_s": 4.5,
+          "alarm_after_s": 12.5
+        },
+        {
+          "truth": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 361.5,
+            "end": 371.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 353.4,
+            "end": 372.1,
+            "label": "person"
+          },
+          "temporal_iou": 0.5347593582887701,
+          "start_offset_s": -8.1,
+          "alarm_after_s": -0.1
+        }
+      ],
+      "missed": [
+        {
+          "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+          "event_type": "passage_blocked",
+          "start": 168.5,
+          "end": 189.5,
+          "label": "bicycle"
+        },
+        {
+          "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+          "event_type": "passage_blocked",
+          "start": 225.5,
+          "end": 242.5,
+          "label": "person"
+        },
+        {
+          "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+          "event_type": "passage_blocked",
+          "start": 298.0,
+          "end": 347.0,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 55.9,
+            "end": 66.8,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 94.6,
+            "end": 151.9,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 240.9,
+            "end": 254.5,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "88c9b64b6bd65c9b3aed0024435dda73.mp4",
+            "event_type": "passage_blocked",
+            "start": 284.1,
+            "end": 293.1,
+            "label": "person"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+      "duration_s": 495.93330000000003,
+      "truths": 5,
+      "predictions": 14,
+      "tp": 5,
+      "fn": 0,
+      "fp": 9,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 32.0,
+            "end": 70.5,
+            "label": "unknown_object"
+          },
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 36.0,
+            "end": 58.2,
+            "label": "backpack"
+          },
+          "temporal_iou": 0.5766233766233766,
+          "start_offset_s": 4.0,
+          "alarm_after_s": 12.0
+        },
+        {
+          "truth": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 184.5,
+            "end": 225.25,
+            "label": "bicycle"
+          },
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 188.1,
+            "end": 223.0,
+            "label": "unknown_object"
+          },
+          "temporal_iou": 0.8564417177914111,
+          "start_offset_s": 3.6,
+          "alarm_after_s": 11.6
+        },
+        {
+          "truth": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 270.25,
+            "end": 304.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 256.0,
+            "end": 306.4,
+            "label": "person"
+          },
+          "temporal_iou": 0.6795634920634921,
+          "start_offset_s": -14.2,
+          "alarm_after_s": -6.2
+        },
+        {
+          "truth": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 347.5,
+            "end": 420.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 363.9,
+            "end": 429.7,
+            "label": "person"
+          },
+          "temporal_iou": 0.6824817518248175,
+          "start_offset_s": 16.4,
+          "alarm_after_s": 24.4
+        },
+        {
+          "truth": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 437.75,
+            "end": 451.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 434.7,
+            "end": 457.0,
+            "label": "person"
+          },
+          "temporal_iou": 0.6165919282511211,
+          "start_offset_s": -3.1,
+          "alarm_after_s": 4.9
+        }
+      ],
+      "missed": [],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 0.0,
+            "end": 12.0,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 48.0,
+            "end": 60.3,
+            "label": "motorcycle"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 88.7,
+            "end": 102.6,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 127.8,
+            "end": 171.0,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 174.0,
+            "end": 188.1,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 216.6,
+            "end": 234.0,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 325.0,
+            "end": 337.1,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 375.2,
+            "end": 394.0,
+            "label": "unknown_object"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "8a9dc94f08b241868c7f2ef2ef6c48d0.mp4",
+            "event_type": "passage_blocked",
+            "start": 477.0,
+            "end": 489.0,
+            "label": "person"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+      "duration_s": 494.8996666666667,
+      "truths": 3,
+      "predictions": 4,
+      "tp": 2,
+      "fn": 1,
+      "fp": 2,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 233.0,
+            "end": 321.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 187.0,
+            "end": 341.3,
+            "label": "person"
+          },
+          "temporal_iou": 0.5735580038885288,
+          "start_offset_s": -46.0,
+          "alarm_after_s": -38.0
+        },
+        {
+          "truth": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 401.5,
+            "end": 480.75,
+            "label": "person"
+          },
+          "pred": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 393.9,
+            "end": 484.1,
+            "label": "person"
+          },
+          "temporal_iou": 0.8786031042128604,
+          "start_offset_s": -7.6,
+          "alarm_after_s": 0.4
+        }
+      ],
+      "missed": [
+        {
+          "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+          "event_type": "passage_blocked",
+          "start": 194.5,
+          "end": 217.5,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 9.4,
+            "end": 48.5,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "985e03e0cfa23d3aabb91718af960408.mp4",
+            "event_type": "passage_blocked",
+            "start": 59.8,
+            "end": 155.9,
+            "label": "person"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "IMG_0190.MOV",
+      "duration_s": 246.11,
+      "truths": 3,
+      "predictions": 4,
+      "tp": 3,
+      "fn": 0,
+      "fp": 1,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 65.0,
+            "end": 81.5,
+            "label": "person"
+          },
+          "pred": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 53.3,
+            "end": 82.3,
+            "label": "person"
+          },
+          "temporal_iou": 0.5689655172413793,
+          "start_offset_s": -11.7,
+          "alarm_after_s": -3.7
+        },
+        {
+          "truth": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 94.0,
+            "end": 130.8,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 94.6,
+            "end": 131.1,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.9757412398921833,
+          "start_offset_s": 0.6,
+          "alarm_after_s": 8.6
+        },
+        {
+          "truth": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 177.0,
+            "end": 225.8,
+            "label": "chair"
+          },
+          "pred": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 178.0,
+            "end": 224.4,
+            "label": "chair"
+          },
+          "temporal_iou": 0.9508196721311475,
+          "start_offset_s": 1.0,
+          "alarm_after_s": 9.0
+        }
+      ],
+      "missed": [],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "IMG_0190.MOV",
+            "event_type": "passage_blocked",
+            "start": 173.0,
+            "end": 181.0,
+            "label": "person"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "IMG_0191.MOV",
+      "duration_s": 212.855,
+      "truths": 3,
+      "predictions": 3,
+      "tp": 3,
+      "fn": 0,
+      "fp": 0,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 4.4,
+            "end": 34.5,
+            "label": "backpack"
+          },
+          "pred": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 5.2,
+            "end": 33.7,
+            "label": "backpack"
+          },
+          "temporal_iou": 0.946843853820598,
+          "start_offset_s": 0.8,
+          "alarm_after_s": 8.8
+        },
+        {
+          "truth": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 76.8,
+            "end": 97.8,
+            "label": "person"
+          },
+          "pred": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 75.1,
+            "end": 99.2,
+            "label": "person"
+          },
+          "temporal_iou": 0.8713692946058091,
+          "start_offset_s": -1.7,
+          "alarm_after_s": 6.3
+        },
+        {
+          "truth": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 143.5,
+            "end": 155.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "IMG_0191.MOV",
+            "event_type": "passage_blocked",
+            "start": 142.0,
+            "end": 155.5,
+            "label": "person"
+          },
+          "temporal_iou": 0.8518518518518519,
+          "start_offset_s": -1.5,
+          "alarm_after_s": 6.5
+        }
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "elapsed_s": null
+    },
+    {
+      "video": "IMG_0193.MOV",
+      "duration_s": 213.75666666666666,
+      "truths": 5,
+      "predictions": 3,
+      "tp": 3,
+      "fn": 2,
+      "fp": 0,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 65.5,
+            "end": 81.0,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 65.6,
+            "end": 82.1,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.927710843373494,
+          "start_offset_s": 0.1,
+          "alarm_after_s": 8.1
+        },
+        {
+          "truth": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 127.5,
+            "end": 136.0,
+            "label": "backpack"
+          },
+          "pred": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 128.7,
+            "end": 137.0,
+            "label": "backpack"
+          },
+          "temporal_iou": 0.7684210526315789,
+          "start_offset_s": 1.2,
+          "alarm_after_s": 9.2
+        },
+        {
+          "truth": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 151.0,
+            "end": 162.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "IMG_0193.MOV",
+            "event_type": "passage_blocked",
+            "start": 149.7,
+            "end": 162.6,
+            "label": "person"
+          },
+          "temporal_iou": 0.8527131782945736,
+          "start_offset_s": -1.3,
+          "alarm_after_s": 6.7
+        }
+      ],
+      "missed": [
+        {
+          "video": "IMG_0193.MOV",
+          "event_type": "passage_blocked",
+          "start": 92.25,
+          "end": 102.0,
+          "label": "chair"
+        },
+        {
+          "video": "IMG_0193.MOV",
+          "event_type": "passage_blocked",
+          "start": 171.0,
+          "end": 181.0,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [],
+      "elapsed_s": null
+    },
+    {
+      "video": "c637b4abf71a9b0f985ec707ab9c81cb.mp4",
+      "duration_s": 271.0833333333333,
+      "truths": 2,
+      "predictions": 2,
+      "tp": 2,
+      "fn": 0,
+      "fp": 0,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "c637b4abf71a9b0f985ec707ab9c81cb.mp4",
+            "event_type": "passage_blocked",
+            "start": 90.1,
+            "end": 116.9,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "c637b4abf71a9b0f985ec707ab9c81cb.mp4",
+            "event_type": "passage_blocked",
+            "start": 89.9,
+            "end": 116.5,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.9777777777777777,
+          "start_offset_s": -0.2,
+          "alarm_after_s": 7.8
+        },
+        {
+          "truth": {
+            "video": "c637b4abf71a9b0f985ec707ab9c81cb.mp4",
+            "event_type": "passage_blocked",
+            "start": 181.0,
+            "end": 205.5,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "c637b4abf71a9b0f985ec707ab9c81cb.mp4",
+            "event_type": "passage_blocked",
+            "start": 181.3,
+            "end": 205.5,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.9877551020408163,
+          "start_offset_s": 0.3,
+          "alarm_after_s": 8.3
+        }
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "elapsed_s": null
+    },
+    {
+      "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+      "duration_s": 280.4,
+      "truths": 5,
+      "predictions": 6,
+      "tp": 3,
+      "fn": 2,
+      "fp": 3,
+      "fp_near_miss": 0,
+      "matches": [
+        {
+          "truth": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 100.6,
+            "end": 120.2,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 101.2,
+            "end": 119.7,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.9438775510204082,
+          "start_offset_s": 0.6,
+          "alarm_after_s": 8.6
+        },
+        {
+          "truth": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 190.5,
+            "end": 214.5,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 198.2,
+            "end": 211.6,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.5583333333333333,
+          "start_offset_s": 7.7,
+          "alarm_after_s": 15.7
+        },
+        {
+          "truth": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 234.5,
+            "end": 250.0,
+            "label": "person"
+          },
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 232.5,
+            "end": 252.2,
+            "label": "person"
+          },
+          "temporal_iou": 0.7868020304568528,
+          "start_offset_s": -2.0,
+          "alarm_after_s": 6.0
+        }
+      ],
+      "missed": [
+        {
+          "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+          "event_type": "passage_blocked",
+          "start": 66.5,
+          "end": 75.5,
+          "label": "person"
+        },
+        {
+          "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+          "event_type": "passage_blocked",
+          "start": 134.5,
+          "end": 158.3,
+          "label": "chair"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 46.3,
+            "end": 55.3,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 152.5,
+            "end": 161.1,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "c93e40b26bf3cee41c4473eb53a08cbb.mp4",
+            "event_type": "passage_blocked",
+            "start": 216.0,
+            "end": 228.3,
+            "label": "unknown_object"
+          },
+          "near_miss": null
+        }
+      ],
+      "elapsed_s": null
+    },
+    {
+      "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+      "duration_s": 449.95454545454544,
+      "truths": 4,
+      "predictions": 7,
+      "tp": 3,
+      "fn": 1,
+      "fp": 4,
+      "fp_near_miss": 2,
+      "matches": [
+        {
+          "truth": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 26.75,
+            "end": 57.0,
+            "label": "suitcase"
+          },
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 27.0,
+            "end": 56.9,
+            "label": "suitcase"
+          },
+          "temporal_iou": 0.9884297520661157,
+          "start_offset_s": 0.2,
+          "alarm_after_s": 8.2
+        },
+        {
+          "truth": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 164.5,
+            "end": 193.5,
+            "label": "chair"
+          },
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 165.3,
+            "end": 192.4,
+            "label": "chair"
+          },
+          "temporal_iou": 0.9344827586206896,
+          "start_offset_s": 0.8,
+          "alarm_after_s": 8.8
+        },
+        {
+          "truth": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 322.5,
+            "end": 400.75,
+            "label": "person"
+          },
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 317.0,
+            "end": 403.4,
+            "label": "person"
+          },
+          "temporal_iou": 0.9056712962962963,
+          "start_offset_s": -5.5,
+          "alarm_after_s": 2.5
+        }
+      ],
+      "missed": [
+        {
+          "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+          "event_type": "passage_blocked",
+          "start": 239.5,
+          "end": 279.0,
+          "label": "person"
+        }
+      ],
+      "false_alarms": [
+        {
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 64.7,
+            "end": 157.5,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 211.9,
+            "end": 222.0,
+            "label": "person"
+          },
+          "near_miss": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 213.5,
+            "end": 220.75,
+            "label": "person"
+          }
+        },
+        {
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 250.5,
+            "end": 311.9,
+            "label": "person"
+          },
+          "near_miss": null
+        },
+        {
+          "pred": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 411.0,
+            "end": 423.3,
+            "label": "person"
+          },
+          "near_miss": {
+            "video": "faa1c25583654366e0dd2b9546cab71e.mp4",
+            "event_type": "passage_blocked",
+            "start": 414.25,
+            "end": 421.5,
+            "label": "person"
+          }
+        }
+      ],
+      "elapsed_s": null
+    }
+  ]
+}

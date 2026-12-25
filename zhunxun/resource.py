@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -37,20 +36,13 @@ def get_resource_paths(data_dir: str | Path | None = None) -> ResourcePaths:
     Args:
         data_dir: 可选的数据目录覆盖值（从 config.json 读取）
     """
-    from .config import PACKAGE_ROOT, resolve_path
+    from .config import DATA_ROOT, PACKAGE_ROOT, resolve_path
 
-    if getattr(sys, "frozen", False):
-        # PyInstaller 打包后：只读资源在解包目录，数据目录放在 exe 旁边。
-        package = Path(sys.executable).parent
-        resources = Path(getattr(sys, "_MEIPASS", package)) / "resources"
-    else:
-        package = PACKAGE_ROOT
-        resources = PACKAGE_ROOT / "resources"
-
-    data = resolve_path(data_dir or "data", package)
+    resources = PACKAGE_ROOT / "resources"
+    data = resolve_path(data_dir or "data", DATA_ROOT)
 
     return ResourcePaths(
-        root=package,
+        root=PACKAGE_ROOT,
         resources=resources,
         models=resources / "models",
         data=data,
@@ -81,15 +73,15 @@ def check_model(model_path: Path) -> dict[str, str | int]:
     }
 
 
-def check_rules(rules_path: Path) -> list[dict[str, str]]:
+def check_rules(rules_path: Path) -> list[dict[str, str | bool]]:
     """检查规则文件格式。"""
     if not rules_path.exists():
         raise ResourceError(f"规则文件不存在: {rules_path}")
     
     try:
-        with open(rules_path, encoding="utf-8") as f:
+        with open(rules_path, encoding="utf-8-sig") as f:
             rules = json.load(f)
-    except json.JSONDecodeError as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ResourceError(f"规则文件格式错误: {exc}") from exc
     
     if not isinstance(rules, list):
@@ -97,11 +89,18 @@ def check_rules(rules_path: Path) -> list[dict[str, str]]:
     
     required_fields = {"name", "event_type", "classes", "polygon", "dwell_s", "conf_thr", "cooldown_s", "severity"}
     for idx, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            raise ResourceError(f"规则 [{idx}] 必须是 JSON 对象")
         missing = required_fields - set(rule.keys())
         if missing:
             raise ResourceError(f"规则 [{idx}] 缺少字段: {sorted(missing)}")
-    
-    return [{"name": r["name"], "type": r["event_type"], "enabled": r.get("enabled", True)} for r in rules]
+
+    from .ai_core.rule_engine import RuleError, parse_rules
+    try:
+        validated = parse_rules(rules)
+    except RuleError as exc:
+        raise ResourceError(f"规则文件 {rules_path.name} 不可用：{exc}") from exc
+    return [{"name": r.name, "type": r.event_type, "enabled": r.enabled} for r in validated]
 
 
 def check_config(config_path: Path) -> dict[str, str]:
@@ -138,17 +137,16 @@ def ensure_data_dirs(paths: ResourcePaths) -> None:
     paths.evidence.mkdir(parents=True, exist_ok=True)
 
 
-def run_self_check(data_dir: str | Path | None = None) -> dict[str, str | list]:
-    """运行完整自检，返回诊断信息。
-    
-    抛出 ResourceError 如果关键资源缺失。
-    """
-    paths = get_resource_paths(data_dir)
-    
-    # 检查配置
-    config_path = paths.resources / "config.json"
-    config_info = check_config(config_path)
-    
+def run_self_check(data_dir: str | Path | None = None, *, config: dict | None = None) -> dict:
+    """按实际生效的配置自检；模型或规则缺失时仍报告资源错误。"""
+    from .config import load_config
+
+    # GUI 已经完成深合并及损坏回退，不能重新读取损坏的原始文件。
+    cfg = load_config() if config is None else config
+    paths = get_resource_paths(data_dir if data_dir is not None else cfg["app"]["data_dir"])
+    config_info = {"data_dir": str(paths.data), "log_level": cfg["app"]["log_level"],
+                   "model_path": cfg["model"]["path"]}
+
     # 检查模型（路径规则与 config.model_path 一致）
     from .config import resolve_path
     model_path = resolve_path(config_info["model_path"], paths.root)

@@ -14,6 +14,7 @@ import html
 import io
 import os
 import tempfile
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -58,8 +59,20 @@ def _evidence_rel(db: Database, event_id: int) -> str:
 
 
 def export_csv(db: Database, path: str | Path, *, video_id: int | None = None,
-               status: str | None = None) -> Path:
-    events = db.query_events(video_id=video_id, status=status)
+               status: str | None = None, severity: str | None = None) -> Path:
+    """把事件明细导出为 CSV（UTF-8 带 BOM，Excel 直接打开不乱码）。
+
+    Args:
+        db: 数据库。
+        path: 目标文件路径。
+        video_id: 只导出某个视频的事件；None 表示全部。
+        status: 只导出某种复核状态（pending / confirmed / false_alarm）；None 表示全部。
+        severity: 仅导出指定告警等级；None 表示全部。
+
+    Returns:
+        实际写入的路径；写入失败抛 :class:`ExportError`。
+    """
+    events = db.query_events(video_id=video_id, status=status, severity=severity)
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(CSV_HEADERS)
@@ -79,16 +92,35 @@ def _thumb_b64(path: Path, width: int = 420) -> str:
     """读取证据图并缩小，兼容中文路径（np.fromfile + imdecode）。"""
     try:
         data = np.fromfile(str(path), dtype=np.uint8)
+        if not data.size:
+            return ""
         img = cv2.imdecode(data, cv2.IMREAD_COLOR)
-    except OSError:
+        if img is None:
+            return ""
+        h, w = img.shape[:2]
+        if w > width:
+            img = cv2.resize(img, (width, max(1, int(h * width / w))), interpolation=cv2.INTER_AREA)
+        ok, enc = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+    except (OSError, cv2.error):
+        # 单条图片出错不应让整份报告丢失。
         return ""
-    if img is None:
-        return ""
-    h, w = img.shape[:2]
-    if w > width:
-        img = cv2.resize(img, (width, int(h * width / w)), interpolation=cv2.INTER_AREA)
-    ok, enc = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
     return base64.b64encode(enc.tobytes()).decode("ascii") if ok else ""
+
+
+def _report_stats(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """从已筛选的同一组明细聚合卡片与图表，避免再次读取全库数据。"""
+    statuses = Counter(e['status'] for e in events)
+    reviewed = statuses['confirmed'] + statuses['false_alarm']
+    rules = Counter(e['rule_name'] or '未知规则' for e in events)
+    sites = Counter(e['site_name'] or '未分配点位' for e in events)
+    return {
+        'events': len(events), 'pending': statuses['pending'],
+        'confirmed': statuses['confirmed'], 'false_alarm': statuses['false_alarm'],
+        'false_alarm_rate': statuses['false_alarm'] / reviewed if reviewed else None,
+        'by_severity': dict(Counter(e['severity'] or 'unknown' for e in events)),
+        'by_type': [{'name': key, 'n': n} for key, n in rules.most_common()],
+        'by_site': [{'name': key, 'n': n} for key, n in sites.most_common()],
+    }
 
 
 def _fmt_ts(sec: float | None) -> str:
@@ -99,20 +131,50 @@ def _fmt_ts(sec: float | None) -> str:
 
 def build_html(db: Database, data_dir: str | Path, *, title: str = "巡检报告",
                video_id: int | None = None, operator: str = "",
-               include_false_alarm: bool = True) -> str:
+               include_false_alarm: bool = True, status: str | None = None,
+               severity: str | None = None) -> str:
+    """生成单文件 HTML 巡检报告的内容。
+
+    报告包含：概要数字卡片、统计图表、每个视频的事件时间轴、事件明细表（附证据缩略图）。
+    图片都以 base64 内嵌，拷到任何电脑用浏览器都能打开、能直接打印。
+
+    Args:
+        db: 数据库。
+        data_dir: 数据目录，用于找到证据图。
+        title: 报告标题。
+        video_id: 只报告某个视频；None 表示全部。
+        operator: 报告生成人，写在页眉。
+        include_false_alarm: 为 False 时在所有统计及明细中剔除误报。
+        status: 复核状态筛选；None 表示不限。
+        severity: 等级筛选；None 表示不限。
+
+    Returns:
+        完整的 HTML 字符串。视频数和片长以所选视频为准，告警指标以筛选后的明细为准。
+    """
     from . import viz
 
     data_dir = Path(data_dir)
-    stats = db.event_stats()
-    videos = [v for v in db.list_videos() if video_id is None or v["id"] == video_id]
+    videos = [v for v in db.list_videos() if video_id is None or v['id'] == video_id]
+    selected = {v['id'] for v in videos}
+    grouped = defaultdict(list)
+    for row in db.query_events(video_id=video_id, status=status, severity=severity):
+        if row['video_id'] in selected and (include_false_alarm or row['status'] != 'false_alarm'):
+            grouped[row['video_id']].append(dict(row))
+    stats = _report_stats([e for group in grouped.values() for e in group])
+    rate = stats['false_alarm_rate']
+    rate_text = '—' if rate is None else f'{rate:.1%}'
     esc = html.escape
-
+    scope = ' · '.join((f'视频：#{video_id}' if video_id is not None else '全部视频',
+                        STATUS_TEXT.get(status, status or '全部状态'),
+                        SEVERITY_TEXT.get(severity, severity or '全部') + '等级'))
+    if not include_false_alarm:
+        scope += ' · 排除误报'
     cards = [
         ("巡检视频", f"{len(videos)} 段", "#3498db"),
         ("视频总时长", f"{sum((v['duration'] or 0) for v in videos) / 60:.1f} 分钟", "#9b59b6"),
-        ("告警事件", f"{sum(v['event_count'] for v in videos)} 条", "#e74c3c"),
+        ("告警事件", f"{stats['events']} 条", "#e74c3c"),
         ("待复核", f"{stats['pending']} 条", "#f39c12"),
-        ("误报率（已复核）", f"{stats['false_alarm_rate'] * 100:.1f}%", "#27ae60"),
+        ("误报率（已复核）", rate_text, "#27ae60"),
     ]
     card_html = "".join(
         f"<div class='card' style='border-left-color:{c}'><div class='v' style='color:{c}'>"
@@ -120,9 +182,7 @@ def build_html(db: Database, data_dir: str | Path, *, title: str = "巡检报告
 
     sections = []
     for v in videos:
-        events = [dict(e) for e in db.query_events(video_id=v["id"])]
-        if not include_false_alarm:
-            events = [e for e in events if e["status"] != "false_alarm"]
+        events = grouped[v['id']]
         timeline = viz.timeline_png_base64(events, float(v["duration"] or 0),
                                            f"事件时间轴 · {Path(v['path']).name}")
         rows = []
@@ -143,7 +203,7 @@ def build_html(db: Database, data_dir: str | Path, *, title: str = "巡检报告
                 f"<td class='ev'>{img_html}</td></tr>")
         table = ("<table><tr><th>编号</th><th>规则</th><th>时间</th><th>等级</th><th>置信度</th>"
                  "<th>复核</th><th>证据</th></tr>" + "".join(rows) + "</table>"
-                 if rows else "<p class='none'>本段视频未发现告警事件。</p>")
+                 if rows else "<p class='none'>当前筛选范围内没有告警事件。</p>")
         meta = (f"{v['width']}×{v['height']} · {v['fps'] or 0:.1f} fps · "
                 f"{_fmt_ts(v['duration'])} · 点位：{esc(v['site_name'] or '未分配')} · "
                 f"导入：{esc(v['imported_at'] or '')}")
@@ -177,16 +237,41 @@ td.ev img{{width:300px;border-radius:4px}} small{{color:#7f8c8d}}
 @media print{{body{{background:#fff}} section{{box-shadow:none;page-break-inside:avoid}}}}
 </style></head><body>
 <header><h1>{esc(title)}</h1><p>帧巡 FramePatrol · 生成时间 {now}{(' · 操作员 ' + esc(operator)) if operator else ''}</p></header>
-<main><div class="cards">{card_html}</div>
+<main><p class="meta">筛选范围：{esc(scope)}。视频数和时长按所选录像统计；告警与图表按筛选结果统计。误报率 = 误报数 ÷ 已复核数，未复核时显示“—”。</p>
+<div class="cards">{card_html}</div>
 <section><h2>总体统计</h2><img class="chart" src="data:image/png;base64,{dashboard}"></section>
 {''.join(sections)}
 </main><footer>本报告由帧巡离线生成；所有分析均在本机完成，未上传任何视频数据。</footer></body></html>"""
 
 
 def export_html(db: Database, data_dir: str | Path, path: str | Path, **kwargs: Any) -> Path:
+    """生成 HTML 巡检报告并原子写入 ``path``；参数同 :func:`build_html`，写入失败抛 :class:`ExportError`。"""
     content = build_html(db, data_dir, **kwargs)
     return _atomic_write(Path(path), content.encode("utf-8"))
 
 
+def export_audit_csv(rows: list[Any], path: str | Path,
+                     action_text: dict[str, str] | None = None) -> Path:
+    """把审计记录导出为 CSV（UTF-8 带 BOM，Excel 直接打开）。
+
+    Args:
+        rows: :meth:`Database.query_audit` 的结果。
+        path: 目标文件路径。
+        action_text: 操作类型到中文名的映射；给了就多一列“操作说明”。
+
+    Returns:
+        实际写入的路径；写入失败抛 :class:`ExportError`。
+    """
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ID", "时间", "用户", "操作", "操作说明", "对象", "详情"])
+    labels = action_text or {}
+    for a in rows:
+        writer.writerow([a["id"], a["created_at"], a["username"] or "-", a["action"],
+                         labels.get(a["action"], a["action"]), a["target"] or "", a["detail"] or ""])
+    return _atomic_write(Path(path), buf.getvalue().encode("utf-8-sig"))
+
+
 def default_export_name(kind: str, ext: str) -> str:
+    """生成默认导出文件名，如 ``帧巡_巡检报告_20261213_143000.html``。"""
     return f"帧巡_{kind}_{datetime.now():%Y%m%d_%H%M%S}.{ext}"

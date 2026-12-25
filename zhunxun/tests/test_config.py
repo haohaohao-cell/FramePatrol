@@ -63,3 +63,12 @@ def test_validate_rejects_bad_input_size():
     config["model"]["input_size"] = 650
     errors = validate_config(config)
     assert any("input_size" in error for error in errors)
+
+
+def test_invalid_recheck_and_model_path_rejected(tmp_path):
+    """启动前拦截无效的模型路径和复核参数，避免分析时才失败。"""
+    cfg = load_config(tmp_path / "missing.json")
+    cfg["model"]["path"] = " "
+    cfg["recheck"].update(conf_low=0.45, conf_high=0.45, expand=0.8)
+    errors = "; ".join(validate_config(cfg))
+    assert all(key in errors for key in ("model.path", "conf_low", "recheck.expand"))

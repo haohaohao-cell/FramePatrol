@@ -1,0 +1,38 @@
+[
+  {
+    "name": "B-夜间车棚 · 约 30 fps 版",
+    "event_type": "passage_blocked",
+    "classes": [
+      0,
+      1,
+      3,
+      24,
+      26,
+      28,
+      56
+    ],
+    "polygon": [
+      [
+        0.36,
+        0.57
+      ],
+      [
+        0.59,
+        0.57
+      ],
+      [
+        0.69,
+        0.99
+      ],
+      [
+        0.27,
+        0.99
+      ]
+    ],
+    "dwell_s": 8,
+    "conf_thr": 0.45,
+    "cooldown_s": 30,
+    "severity": "high",
+    "enabled": true
+  }
+]

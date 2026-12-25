@@ -1,8 +1,11 @@
 import json
+import sqlite3
+from contextlib import closing
+from unittest.mock import patch
 
 import pytest
 
-from zhunxun.storage import TABLES, Database
+from zhunxun.storage import TABLES, Database, StorageError
 
 
 def _rule(name="测试规则", **overrides):
@@ -113,6 +116,74 @@ def test_settings_upsert(db):
     db.set_setting("k", "v2")
     assert db.get_setting("k") == "v2"
     assert db.get_setting("missing", "fallback") == "fallback"
+
+
+@pytest.mark.parametrize('kind', ['missing', 'empty', 'corrupt', 'other', 'bad_column', 'dangling'])
+def test_invalid_restore_keeps_live_database(db, tmp_path, kind):
+    db.insert_video('保留.mp4')
+    src = tmp_path / '候选.db'
+    if kind in ('empty', 'corrupt'):
+        src.write_bytes(b'' if kind == 'empty' else b'not a database')
+    elif kind != 'missing':
+        if kind != 'other':
+            db.backup(src)
+        with closing(sqlite3.connect(src)) as con:
+            if kind == 'other':
+                con.execute('CREATE TABLE stock(item TEXT)')
+            elif kind == 'bad_column':
+                con.execute('ALTER TABLE videos RENAME COLUMN path TO wrong')
+            else:
+                con.execute('INSERT INTO evidence(event_id) VALUES(999)')
+            con.commit()
+    with pytest.raises(StorageError):
+        db.restore_from(src)
+    assert db.count('videos') == 1 and db.get_video(1)['path'] == '保留.mp4'
+    assert db.count('evidence') == 0
+    assert not db.conn.execute("SELECT 1 FROM sqlite_master WHERE name='stock'").fetchone()
+
+
+@pytest.mark.parametrize('operation', ['open', 'replace'])
+def test_failed_backup_keeps_previous_bytes(db, tmp_path, operation):
+    path = tmp_path / '备份.db'
+    db.set_setting('n', 'old')
+    db.backup(path)
+    before = path.read_bytes()
+    db.set_setting('n', 'new')
+    fail = (patch('zhunxun.storage.sqlite3.connect', side_effect=sqlite3.OperationalError('disk'))
+            if operation == 'open' else patch('zhunxun.storage.os.replace', side_effect=OSError('busy')))
+    with fail, pytest.raises(StorageError):
+        db.backup(path)
+    assert path.read_bytes() == before and db.get_setting('n') == 'new'
+    assert not list(tmp_path.glob('.fp_*'))
+    db.backup(path)
+    db.set_setting('n', 'later')
+    db.restore_from(path)
+    assert db.get_setting('n') == 'new'
+
+
+def test_reject_active_db_as_backup_and_restore(db):
+    with pytest.raises(StorageError):
+        db.backup(db.path)
+    with pytest.raises(StorageError):
+        db.restore_from(db.path)
+
+
+def test_restore_legacy_snapshot_without_changing_source(db, tmp_path):
+    src = db.backup(tmp_path / '旧的.db')
+    with closing(sqlite3.connect(src)) as con:
+        con.execute('ALTER TABLE events DROP COLUMN object_name')
+    old = src.read_bytes()
+    db.restore_from(src)
+    assert 'object_name' in {x[1] for x in db.conn.execute('PRAGMA table_info(events)')}
+    assert src.read_bytes() == old
+
+
+def test_gui_restore_rejects_sample_without_admin(db, tmp_path):
+    src = db.backup(tmp_path / 'sample.db')
+    db.set_setting('flag', 'keep')
+    with pytest.raises(StorageError, match='管理员'):
+        db.restore_from(src, require_admin=True)
+    assert db.get_setting('flag') == 'keep'
 
 
 def test_backup_and_restore(db, tmp_path):

@@ -44,6 +44,8 @@ COCO_NAMES: tuple[str, ...] = (
 )
 
 # 本项目关心的类别（交接文档 §3）。detector 默认只保留这些类。
+SUITCASE_CLASS_ID = 28
+
 KEEP_CLASSES: dict[int, str] = {
     0: "person",
     1: "bicycle",
@@ -53,7 +55,7 @@ KEEP_CLASSES: dict[int, str] = {
     7: "truck",
     24: "backpack",
     26: "handbag",
-    28: "suitcase",
+    SUITCASE_CLASS_ID: "suitcase",
     56: "chair",
     62: "tv",
 }
@@ -70,14 +72,17 @@ class Detection:
 
     @property
     def width(self) -> float:
+        """检测框宽度（像素），坐标异常时不小于 0。"""
         return max(0.0, self.box[2] - self.box[0])
 
     @property
     def height(self) -> float:
+        """检测框高度（像素），坐标异常时不小于 0。"""
         return max(0.0, self.box[3] - self.box[1])
 
     @property
     def center(self) -> tuple[float, float]:
+        """检测框中心点 (x, y)。"""
         return ((self.box[0] + self.box[2]) / 2.0, (self.box[1] + self.box[3]) / 2.0)
 
     @property
@@ -86,6 +91,7 @@ class Detection:
         return ((self.box[0] + self.box[2]) / 2.0, self.box[3])
 
     def as_dict(self) -> dict[str, object]:
+        """转成可写 JSON 的字典：分数保留 4 位、坐标保留 1 位小数。"""
         return {
             "class_id": self.class_id,
             "class_name": self.class_name,
@@ -94,6 +100,12 @@ class Detection:
         }
 
     def clipped(self, width: int, height: int) -> Detection:
+        """把检测框裁到画面范围内，返回新的 Detection（原对象不变）。
+
+        Args:
+            width: 画面宽度（像素）。
+            height: 画面高度（像素）。
+        """
         x1, y1, x2, y2 = self.box
         return Detection(
             self.class_id,
@@ -244,12 +256,28 @@ class YoloV8Onnx:
 
     # ------------------------------------------------------------------ 推理
     def warmup(self) -> None:
+        """用一张全黑输入跑一次推理，让 onnxruntime 提前分配内存，避免第一帧计时偏慢。"""
         dummy = np.zeros((1, 3, self.input_size, self.input_size), dtype=np.float32)
         self.session.run(self.output_names, {self.input_name: dummy})
 
     def preprocess(
         self, frame: np.ndarray
     ) -> tuple[np.ndarray, float, tuple[int, int]]:
+        """把 OpenCV 读到的 BGR 帧转成模型输入。
+
+        步骤：letterbox 等比缩放并补灰边到 ``input_size`` 正方形 → BGR 转 RGB →
+        归一化到 0~1 → HWC 转 NCHW。
+
+        Args:
+            frame: BGR 图像，形状 (H, W, 3)。
+
+        Returns:
+            ``(blob, ratio, pad)``：模型输入 (1, 3, S, S)、缩放比例、左/上补边像素，
+            后两个用于把检测框还原回原图坐标。
+
+        Raises:
+            ValueError: 输入帧为空。
+        """
         if frame is None or frame.size == 0:
             raise ValueError("输入帧为空")
         padded, ratio, pad = letterbox(frame, self.input_size)
@@ -314,7 +342,7 @@ class YoloV8Onnx:
         class_ids = class_ids[mask].astype(np.int32, copy=True)
 
         # cx, cy, w, h -> x1, y1, x2, y2（letterbox 坐标系）
-        cx, cy, bw, bh = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+        cx, cy, bw, bh = boxes.T.copy()
         boxes[:, 0] = cx - bw / 2
         boxes[:, 1] = cy - bh / 2
         boxes[:, 2] = cx + bw / 2
@@ -377,6 +405,7 @@ class YoloV8Onnx:
     # ------------------------------------------------------------------ 统计
     @property
     def avg_inference_ms(self) -> float:
+        """到目前为止单帧推理的平均耗时（毫秒），还没推理过时为 0。"""
         if self.inference_count == 0:
             return 0.0
         return self.inference_seconds * 1000.0 / self.inference_count
